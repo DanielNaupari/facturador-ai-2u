@@ -1,6 +1,47 @@
 # Facturador
 
-Facturación electrónica propia ante el SRI de Ecuador, multi-emisor y **agent first**: todo se maneja desde el chat con Claude (crear clientes y productos, facturar, emitir, programar recordatorios mensuales). La web es un dashboard sencillo para mirar. Primer emisor: AI-2U.
+Facturación electrónica propia ante el SRI de Ecuador, multi-emisor y **agent first**: todo se maneja conversando con un agente de IA. Le pides en lenguaje normal que cree clientes y productos, prepare la factura, la emita al SRI o te recuerde facturar cada mes. La web es un dashboard sencillo para mirar. Primer emisor: AI-2U.
+
+```text
+Tú:      Factúrale a Comercial Andina el soporte de noviembre y 12 horas de desarrollo a 35.
+Agente:  Borrador listo para Comercial Andina (RUC 1790…001):
+           Soporte mensual        1 × $450,00   $450,00
+           Horas de desarrollo   12 × $35,00    $420,00
+           Subtotal IVA 15 %                    $870,00
+           IVA 15 %                             $130,50
+           Total                              $1.000,50
+         ¿La emito?
+Tú:      Sí, emítela.
+Agente:  Autorizada por el SRI: 001-002-000000015. Le envié el PDF y el XML a pagos@andina.example.com.
+```
+
+## Pantallas
+
+Todo se hace por chat. Además tienes un dashboard de solo lectura para revisar lo facturado. Las capturas usan datos ficticios.
+
+**Resumen del mes:** lo facturado, el IVA a declarar, lo pendiente (facturas devueltas por el SRI, borradores, recordatorios que tocan) y los últimos 6 meses.
+
+![Resumen del mes](docs/img/resumen.png)
+
+**Facturas:** todas, con su estado en el SRI y filtros por estado, mes y cliente. Si el SRI devuelve una, se ve el motivo.
+
+![Lista de facturas](docs/img/facturas.png)
+
+**Detalle de una factura:** cliente, líneas, totales, clave de acceso y autorización, con descarga del RIDE (PDF) y del XML firmado.
+
+![Detalle de una factura](docs/img/factura.png)
+
+**RIDE:** el PDF que recibe el cliente. En el ambiente de pruebas lleva la marca «PRUEBAS SIN VALOR».
+
+![RIDE en PDF](docs/img/ride.png)
+
+**Recordatorios:** facturación recurrente. El día indicado el sistema avisa, deja la factura en borrador o la emite sola.
+
+![Recordatorios](docs/img/recordatorios.png)
+
+## Con qué agentes funciona
+
+**Funciona con cualquier agente compatible con [MCP](https://modelcontextprotocol.io)** (el estándar abierto para conectar herramientas a la IA): Claude Code, Claude Desktop, Codex de OpenAI, Gemini CLI, opencode, Cursor, VS Code con Copilot y otros. Ver [Conectar tu agente](#conectar-tu-agente).
 
 Desarrollado por **[AI-2U](https://ai-2u.com)**.
 
@@ -14,7 +55,7 @@ Un solo binario en Go con Postgres:
 
 | Comando | Para qué |
 |---|---|
-| `facturador mcp` | Servidor MCP por stdio. Es lo que usa Claude (Desktop o Code) como "chat". También corre el worker. |
+| `facturador mcp` | Servidor MCP por stdio. Es lo que usa el agente (Claude, Codex, Gemini CLI, opencode…) como "chat". También corre el worker. |
 | `facturador serve` | Dashboard web en `http://localhost:8080` y worker. |
 | `facturador migrar` | Aplica las migraciones (los otros comandos también lo hacen al arrancar). |
 | `facturador firma-prueba` | Crea un `.p12` autofirmado para probar en local. |
@@ -46,11 +87,19 @@ make build                    # bin/facturador
 ./bin/facturador serve        # dashboard en http://localhost:8080
 ```
 
-### Conectar Claude
+### Conectar tu agente
 
-**Claude Code**: el repo trae `.mcp.json`. Abre `claude` en esta carpeta y aprueba el servidor `facturador`.
+El facturador es un servidor MCP local: el agente lo arranca en tu computadora con este comando, siempre con **rutas absolutas**.
 
-**Claude Desktop**: en *Settings → Developer → Edit Config* agrega (con rutas absolutas):
+```
+/ruta/a/Facturador/bin/facturador mcp --env /ruta/a/Facturador/.env
+```
+
+Los `.p12` se buscan en `secrets/`, junto al `.env`. No importa desde qué carpeta abras el agente.
+
+**Claude Code**: el repo trae `.mcp.json`. Abre `claude` en esta carpeta y aprueba el servidor `facturador`. Aquí también tienes la skill `/inicializar-facturador`.
+
+**Claude Desktop**: en *Settings → Developer → Edit Config*:
 
 ```json
 {
@@ -63,7 +112,25 @@ make build                    # bin/facturador
 }
 ```
 
-Reinicia Claude Desktop. Lo primero que hace el agente es llamar a `resumen` y contarte lo pendiente.
+**Codex (OpenAI, CLI o extensión del IDE)**:
+
+```bash
+codex mcp add facturador -- /ruta/a/Facturador/bin/facturador mcp --env /ruta/a/Facturador/.env
+```
+
+**Gemini CLI**: en `~/.gemini/settings.json`, o en `.gemini/settings.json` de esta carpeta, agrega el mismo bloque `mcpServers` de Claude Desktop.
+
+**opencode**:
+
+```bash
+opencode mcp add facturador -- /ruta/a/Facturador/bin/facturador mcp --env /ruta/a/Facturador/.env
+```
+
+**Cursor, VS Code (Copilot), Windsurf y otros**: agrega un servidor MCP de tipo *stdio* con ese mismo comando y argumentos.
+
+Reinicia el agente después de configurarlo. El servidor le entrega sus instrucciones (en español): al empezar llama a `resumen` y te cuenta lo pendiente, y nunca emite sin tu confirmación.
+
+> **¿Y las apps de ChatGPT, Gemini o claude.ai en la web o el celular?** Esas solo se conectan a servidores MCP remotos (por HTTPS con autenticación). Hoy el facturador corre en tu computadora, así que funciona con los agentes de escritorio y de terminal. Exponerlo por HTTP está en los pendientes.
 
 ### Lo que puedes pedirle
 
@@ -143,11 +210,10 @@ make test
 
 ## Pendiente de confirmar
 
-- **Primera prueba real contra `celcer`**: todo lo anterior se probó contra un SRI simulado; falta la firma `.p12` real para el primer envío.
 - **Tope de consumidor final**: configurado en USD 50 (`CONSUMIDOR_FINAL_TOPE`). Confírmalo con el contador.
 - **Tarifas de IVA**: la tabla está en `internal/sri/catalogos.go` (15 % general, código 4).
 - **RIMPE negocio popular**: la leyenda viene de la ficha técnica 2.34; el XSD publicado solo acepta la de emprendedor.
-- **Chat desde claude.ai (web o móvil)**: necesita el MCP por HTTP con autenticación. Hoy funciona con Claude Desktop y Claude Code.
+- **Chat desde apps web o móvil (claude.ai, ChatGPT, Gemini)**: necesita el MCP por HTTP con autenticación. Hoy funciona con agentes de escritorio y terminal (Claude Code y Desktop, Codex, Gemini CLI, opencode, Cursor…).
 - Fases siguientes: notas de crédito, retenciones e integración con Kallary.
 
 ## Licencia

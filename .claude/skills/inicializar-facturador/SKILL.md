@@ -63,7 +63,7 @@ Para probar sin firma real: `make firma-prueba` crea `secrets/firma-prueba.p12` 
 ## 4. Conectar Claude con el facturador
 
 - **Claude Code:** el repo trae `.mcp.json`. Si en esta sesión no tienes herramientas `mcp__facturador__*`, pide a la persona que salga (`/exit`), vuelva a abrir `claude` en esta carpeta y apruebe el servidor `facturador`. Después puede volver a pedir «inicializa el facturador» y retomas aquí.
-- **Claude Desktop:** la configuración está en el README (sección «Conectar Claude»), con rutas absolutas a `bin/facturador` y `.env`.
+- **Claude Desktop, Codex, Gemini CLI, opencode, Cursor u otro agente MCP:** la configuración está en el README (sección «Conectar tu agente»), con rutas absolutas a `bin/facturador` y `.env`. Esta skill es de Claude Code; en otros agentes la persona sigue el README a mano.
 
 ## 5. Ambiente de pruebas en el SRI
 

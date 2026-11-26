@@ -32,7 +32,7 @@ import (
 const uso = `Uso: facturador <comando> [opciones]
 
 Comandos:
-  mcp            Servidor MCP por stdio, para Claude Desktop / Claude Code.
+  mcp            Servidor MCP por stdio, para cualquier agente MCP (Claude, Codex, Gemini CLI, opencode…).
                  También corre el worker (recordatorios, reintentos, correos).
   serve          Dashboard web + worker.
   migrar         Aplica las migraciones de la base de datos.
