@@ -1,0 +1,66 @@
+{{define "base"}}<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Titulo}} · Facturador</title>
+<link rel="stylesheet" href="/static/estilo.css">
+<link rel="icon" href="/static/icono.svg" type="image/svg+xml">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="barra">
+  <div class="marca">
+    <span class="logo" aria-hidden="true"></span>
+    {{if .Emisor}}<span class="emisor">{{if .Emisor.NombreComercial}}{{.Emisor.NombreComercial}}{{else}}{{.Emisor.RazonSocial}}{{end}}</span>
+    {{if eq .Emisor.Ambiente 1}}<span class="pill espera" title="Las facturas de este ambiente no tienen valor tributario">Pruebas</span>{{else}}<span class="pill ok">Producción</span>{{end}}{{else}}<span class="emisor">Facturador</span>{{end}}
+  </div>
+  {{if .Emisor}}
+  <nav>
+    <a href="{{enlace .Emisor "/"}}" {{if eq .Seccion "inicio"}}aria-current="page"{{end}}>Resumen</a>
+    <a href="{{enlace .Emisor "/facturas"}}" {{if eq .Seccion "facturas"}}aria-current="page"{{end}}>Facturas</a>
+    <a href="{{enlace .Emisor "/clientes"}}" {{if eq .Seccion "clientes"}}aria-current="page"{{end}}>Clientes</a>
+    <a href="{{enlace .Emisor "/productos"}}" {{if eq .Seccion "productos"}}aria-current="page"{{end}}>Productos</a>
+    <a href="{{enlace .Emisor "/recordatorios"}}" {{if eq .Seccion "recordatorios"}}aria-current="page"{{end}}>Recordatorios</a>
+  </nav>
+  {{if gt (len .Emisores) 1}}
+  <form class="selector" method="get">
+    <label class="oculto" for="e">Emisor</label>
+    <select id="e" name="e" data-auto>
+      {{range .Emisores}}<option value="{{.RUC}}" {{if eq .RUC $.Emisor.RUC}}selected{{end}}>{{.RazonSocial}}</option>{{end}}
+    </select>
+    <noscript><button>Cambiar</button></noscript>
+  </form>
+  {{end}}
+  {{end}}
+</header>
+<main>
+{{template "contenido" .}}
+</main>
+<footer>
+  <p>Todo se maneja desde el chat. Esta página es solo para mirar.</p>
+  <p>Desarrollado por <a href="https://ai-2u.com" rel="noopener">AI-2U</a></p>
+</footer>
+</body>
+</html>{{end}}
+
+{{define "tablaFacturas"}}
+<div class="tabla">
+<table>
+  <thead><tr><th>Número</th><th>Fecha</th><th>Cliente</th><th>Estado</th><th class="num">Total</th></tr></thead>
+  <tbody>
+  {{range .Lista}}
+  <tr>
+    <td><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">{{if .Numero}}{{.Numero}}{{else}}Borrador #{{.ID}}{{end}}</a></td>
+    <td>{{if .Fecha}}{{fecha .Fecha}}{{else}}<span class="tenue">{{fecha .CreadoEn}}</span>{{end}}</td>
+    <td>{{.Cliente}}<span class="sub">{{.ClienteID}}</span>{{if .Problema}}<span class="sub mal-texto">{{.Problema}}</span>{{end}}</td>
+    <td>{{with estado .Estado}}<span class="pill {{.Clase}}">{{.Texto}}</span>{{end}}</td>
+    <td class="num">{{dinero .ImporteTotal}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="5" class="vacio">No hay facturas.</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}

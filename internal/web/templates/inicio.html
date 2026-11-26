@@ -1,0 +1,66 @@
+{{define "contenido"}}{{$r := .Datos.R}}
+<div class="encabezado">
+  <h1>{{$r.Mes}}</h1>
+  <p class="tenue">{{$r.Emisor}} · RUC {{$r.RUC}}</p>
+</div>
+
+{{if $r.Firma.Error}}
+<div class="alerta mal"><strong>Firma electrónica:</strong> {{$r.Firma.Error}}</div>
+{{else if $r.Firma.Info}}{{if lt $r.Firma.Info.DiasRestantes 30}}
+<div class="alerta espera"><strong>La firma vence en {{$r.Firma.Info.DiasRestantes}} días.</strong> Renuévala antes del {{fecha $r.Firma.Info.ValidoHasta}}.</div>
+{{end}}{{end}}
+
+<section class="kpis">
+  <div class="kpi"><span class="kpi-et">Facturado este mes</span><span class="kpi-val">{{dinero $r.FacturadoMes}}</span><span class="kpi-sub">sin contar borradores ni pendientes</span></div>
+  <div class="kpi"><span class="kpi-et">IVA del mes</span><span class="kpi-val">{{dinero $r.IVAMes}}</span><span class="kpi-sub">a declarar</span></div>
+  <div class="kpi"><span class="kpi-et">Facturas autorizadas</span><span class="kpi-val">{{$r.FacturasMes}}</span><span class="kpi-sub">este mes</span></div>
+  <div class="kpi {{if gt .Datos.PorResolver 0}}kpi-atencion{{end}}"><span class="kpi-et">Por resolver</span><span class="kpi-val">{{.Datos.PorResolver}}</span><span class="kpi-sub">borradores, en el SRI o rechazadas</span></div>
+</section>
+
+<div class="dos">
+  <section class="tarjeta">
+    <h2>Por hacer</h2>
+    <ul class="lista">
+      {{range $r.ConProblemas}}
+      <li><span class="punto mal"></span><div><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">{{.Numero}}</a> {{if eq .Estado "devuelta"}}fue devuelta por el SRI{{else}}no fue autorizada{{end}} · {{.Cliente}}<span class="sub">{{.Problema}}</span></div></li>
+      {{end}}
+      {{range .Datos.Avisos}}
+      <li><span class="punto {{if eq .Tipo "recordatorio"}}info{{else}}espera{{end}}"></span><div>{{.Mensaje}}<span class="sub">{{fechaHora .CreadoEn}}</span></div></li>
+      {{end}}
+      {{range $r.Borradores}}
+      <li><span class="punto neutro"></span><div><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">Borrador #{{.ID}}</a> para {{.Cliente}} por {{dinero .ImporteTotal}}<span class="sub">Pídele al agente que lo emita</span></div></li>
+      {{end}}
+      {{range $r.PendientesSRI}}
+      <li><span class="punto espera"></span><div><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">{{.Numero}}</a> espera respuesta del SRI<span class="sub">{{.Cliente}} · se reintenta sola</span></div></li>
+      {{end}}
+      {{range $r.ProximosRecordatorios}}
+      <li><span class="punto info"></span><div>{{.Nombre}} · {{.Cliente}}<span class="sub">toca el {{fecha .ProximaFecha}}</span></div></li>
+      {{end}}
+      {{if and (not $r.ConProblemas) (not .Datos.Avisos) (not $r.Borradores) (not $r.PendientesSRI) (not $r.ProximosRecordatorios)}}
+      <li class="vacio">Nada pendiente.</li>
+      {{end}}
+    </ul>
+  </section>
+
+  <section class="tarjeta">
+    <h2>Últimos 6 meses</h2>
+    <svg class="grafico" viewBox="0 0 336 160" role="img" aria-label="Facturado autorizado por mes">
+      {{range .Datos.Barras}}
+      <g>
+        <title>{{.Etiqueta}}: {{dinero .Total}}</title>
+        <rect x="{{.X}}" y="{{.Y}}" width="40" height="{{.Alto}}" rx="3" class="{{if .Actual}}col-actual{{else}}col{{end}}"></rect>
+        <text x="{{.X}}" dx="20" y="156" text-anchor="middle" class="eje">{{.Etiqueta}}</text>
+        {{if .Total.IsPositive}}<text x="{{.X}}" dx="20" y="{{.YValor}}" text-anchor="middle" class="valor">{{corto .Total}}</text>{{end}}
+      </g>
+      {{end}}
+      <line x1="0" x2="336" y1="140.5" y2="140.5" class="base"></line>
+    </svg>
+    <div class="pie-grafico"><span class="tenue">Facturado autorizado</span><span>{{dinero .Datos.Total6}} en 6 meses</span></div>
+  </section>
+</div>
+
+<section class="tarjeta">
+  <div class="titulo-fila"><h2>Últimas facturas</h2><a href="{{enlace .Emisor "/facturas"}}">Ver todas</a></div>
+  {{template "tablaFacturas" (dict "Lista" .Datos.Ultimas "Emisor" .Emisor)}}
+</section>
+{{end}}

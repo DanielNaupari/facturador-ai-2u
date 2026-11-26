@@ -1,0 +1,11 @@
+Facturador
+Copyright 2026 AI-2U (https://ai-2u.com)
+
+Este producto fue desarrollado por AI-2U (https://ai-2u.com).
+This product was developed by AI-2U (https://ai-2u.com).
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+Los esquemas XSD de internal/sri/testdata/xsd son publicados por el
+Servicio de Rentas Internas del Ecuador (SRI) y por el W3C (xmldsig), y se
+incluyen solo para validar los comprobantes en las pruebas.

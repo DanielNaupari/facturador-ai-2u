@@ -1,0 +1,33 @@
+{{define "contenido"}}{{$d := .Datos}}
+<div class="encabezado">
+  <h1>Clientes</h1>
+  <p class="tenue">{{len $d.Clientes}} clientes · para agregar o corregir uno, díselo al agente</p>
+</div>
+<form class="filtros" method="get">
+  <input type="hidden" name="e" value="{{.Emisor.RUC}}">
+  <label class="oculto" for="q">Buscar</label>
+  <input id="q" type="search" name="q" placeholder="Nombre o identificación" value="{{$d.Q}}">
+  <button type="submit">Buscar</button>
+</form>
+<section class="tarjeta sin-relleno">
+<div class="tabla">
+<table>
+  <thead><tr><th>Cliente</th><th>Identificación</th><th>Correo</th><th class="num">Facturas</th><th class="num">Facturado</th><th>Última</th></tr></thead>
+  <tbody>
+  {{range $d.Clientes}}
+  <tr>
+    <td><a href="{{enlace $.Emisor "/facturas" "cliente" .Identificacion}}">{{.RazonSocial}}</a>{{if .Telefono}}<span class="sub">{{.Telefono}}</span>{{end}}</td>
+    <td>{{.Identificacion}}<span class="sub">{{tipoID .TipoIdentificacion}}</span></td>
+    <td>{{if .Email}}{{.Email}}{{else}}<span class="tenue">—</span>{{end}}</td>
+    <td class="num">{{.Facturas}}</td>
+    <td class="num">{{dinero .Facturado}}</td>
+    <td>{{if .Ultima}}{{fecha .Ultima}}{{else}}<span class="tenue">—</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="6" class="vacio">Todavía no hay clientes. Pídele al agente: «agrega al cliente …».</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+</section>
+{{end}}

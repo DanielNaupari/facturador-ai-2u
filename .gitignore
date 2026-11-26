@@ -1,0 +1,24 @@
+# Certificados y secretos
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+!.env.example
+/secrets/
+
+# Comprobantes generados
+out/
+*.xml.signed
+
+# Sistema y herramientas
+.DS_Store
+.venv/
+__pycache__/
+node_modules/
+.idea/
+.vscode/
+
+# Binarios
+bin/

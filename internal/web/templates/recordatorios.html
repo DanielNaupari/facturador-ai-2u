@@ -1,0 +1,27 @@
+{{define "contenido"}}{{$d := .Datos}}
+<div class="encabezado">
+  <h1>Recordatorios</h1>
+  <p class="tenue">Facturación recurrente. El día indicado el sistema avisa, deja la factura en borrador o la emite.</p>
+</div>
+<section class="tarjeta sin-relleno">
+<div class="tabla">
+<table>
+  <thead><tr><th>Recordatorio</th><th>Cliente</th><th class="num">Día</th><th>Acción</th><th>Próxima</th><th>Última</th></tr></thead>
+  <tbody>
+  {{range $d.Recordatorios}}
+  <tr {{if not .Activo}}class="inactivo"{{end}}>
+    <td>{{.Nombre}}{{if not .Activo}}<span class="sub">pausado</span>{{end}}<span class="sub">{{range $i, $it := .Items}}{{if $i}}, {{end}}{{if $it.Descripcion}}{{$it.Descripcion}}{{else}}{{$it.Producto}}{{end}}{{end}}</span></td>
+    <td>{{.Cliente}}<span class="sub">{{.Identificacion}}</span></td>
+    <td class="num">{{.DiaMes}}</td>
+    <td>{{accion .Accion}}</td>
+    <td>{{if .Activo}}{{fecha .ProximaFecha}}{{else}}<span class="tenue">—</span>{{end}}</td>
+    <td>{{if .UltimaFacturaID}}<a href="{{enlace $.Emisor (printf "/facturas/%d" .UltimaFacturaID)}}">{{fechaHora .UltimaEjecucion}}</a>{{else if .UltimaEjecucion}}{{fechaHora .UltimaEjecucion}}{{else}}<span class="tenue">nunca</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="6" class="vacio">Sin recordatorios. Pídele al agente: «recuérdame facturar a … el día 5 de cada mes».</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+</section>
+{{end}}

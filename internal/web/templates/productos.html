@@ -1,0 +1,32 @@
+{{define "contenido"}}{{$d := .Datos}}
+<div class="encabezado">
+  <h1>Productos y servicios</h1>
+  <p class="tenue">Precios sin IVA</p>
+</div>
+<form class="filtros" method="get">
+  <input type="hidden" name="e" value="{{.Emisor.RUC}}">
+  <label class="oculto" for="q">Buscar</label>
+  <input id="q" type="search" name="q" placeholder="Código o descripción" value="{{$d.Q}}">
+  <button type="submit">Buscar</button>
+</form>
+<section class="tarjeta sin-relleno">
+<div class="tabla">
+<table>
+  <thead><tr><th>Código</th><th>Descripción</th><th>IVA</th><th class="num">Precio</th><th>Estado</th></tr></thead>
+  <tbody>
+  {{range $d.Productos}}
+  <tr {{if not .Activo}}class="inactivo"{{end}}>
+    <td class="mono">{{.Codigo}}</td>
+    <td>{{.Descripcion}}</td>
+    <td>{{.IVANombre}}</td>
+    <td class="num">{{dinero .PrecioUnitario}}</td>
+    <td>{{if .Activo}}<span class="pill ok">Activo</span>{{else}}<span class="pill neutro">Inactivo</span>{{end}}</td>
+  </tr>
+  {{else}}
+  <tr><td colspan="5" class="vacio">Todavía no hay productos. Pídele al agente: «crea el servicio …».</td></tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+</section>
+{{end}}

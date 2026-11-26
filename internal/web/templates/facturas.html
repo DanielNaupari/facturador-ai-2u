@@ -1,0 +1,27 @@
+{{define "contenido"}}{{$d := .Datos}}
+<div class="encabezado">
+  <h1>Facturas</h1>
+  <p class="tenue">{{len $d.Facturas}} en la lista · {{dinero $d.Total}} autorizado</p>
+</div>
+
+<form class="filtros" method="get">
+  <input type="hidden" name="e" value="{{.Emisor.RUC}}">
+  <div class="tabs" role="list">
+    {{range $d.Estados}}
+    <a role="listitem" href="{{enlace $.Emisor "/facturas" "estado" .Clave "mes" $d.Mes "cliente" $d.Filtro.Cliente}}" {{if eq .Clave $d.Filtro.Estado}}aria-current="true"{{end}}>{{.Nombre}}</a>
+    {{end}}
+  </div>
+  <input type="hidden" name="estado" value="{{$d.Filtro.Estado}}">
+  <div class="campos">
+    <label class="oculto" for="mes">Mes</label>
+    <input id="mes" type="month" name="mes" value="{{$d.Mes}}">
+    <label class="oculto" for="cliente">Cliente</label>
+    <input id="cliente" type="search" name="cliente" placeholder="Cliente o RUC" value="{{$d.Filtro.Cliente}}">
+    <button type="submit">Filtrar</button>
+  </div>
+</form>
+
+<section class="tarjeta sin-relleno">
+  {{template "tablaFacturas" (dict "Lista" $d.Facturas "Emisor" .Emisor)}}
+</section>
+{{end}}
