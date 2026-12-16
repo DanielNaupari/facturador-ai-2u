@@ -6,7 +6,16 @@ package sri
 import "github.com/shopspring/decimal"
 
 // Códigos de documento (ficha técnica, tabla 3).
-const CodDocFactura = "01"
+const (
+	CodDocFactura     = "01"
+	CodDocNotaCredito = "04"
+)
+
+// NombresDoc es el nombre de cada comprobante, como sale en el RIDE.
+var NombresDoc = map[string]string{
+	CodDocFactura:     "FACTURA",
+	CodDocNotaCredito: "NOTA DE CRÉDITO",
+}
 
 // Ambientes (tabla 4).
 const (

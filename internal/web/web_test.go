@@ -25,6 +25,13 @@ func TestPaginas(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.App.GuardarRecordatorio(e.Ctx, e.Em, core.RecordatorioInput{Cliente: "1710034065001", DiaMes: 5, Accion: core.AccionAvisar}) //nolint:errcheck
+	nc, err := e.App.CrearNotaCredito(e.Ctx, e.Em, core.NotaCreditoInput{Factura: "1", Motivo: "Descuento", Items: []core.ItemInput{{Descripcion: "Descuento", PrecioUnitario: pruebas.F64(10)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.App.EmitirFactura(e.Ctx, e.Em.ID, nc.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	h, err := Nuevo(e.App)
 	if err != nil {
@@ -33,16 +40,19 @@ func TestPaginas(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	for ruta, espera := range map[string]string{
-		"/":                         "Facturado este mes",
-		"/facturas":                 "001-001-000000001",
-		"/facturas?estado=borrador": "No hay facturas",
-		"/facturas/1":               "Soporte &lt;b&gt;",
-		"/clientes":                 "Juan Pérez",
-		"/productos":                "Todavía no hay productos",
-		"/recordatorios":            "Solo avisar",
-		"/facturas/1/factura.xml":   "<numeroAutorizacion>",
-		"/facturas/1/ride.pdf":      "%PDF",
-		"/static/estilo.css":        "--acento",
+		"/":                           "Facturado este mes",
+		"/facturas":                   "001-001-000000001",
+		"/facturas?estado=borrador":   "No hay facturas",
+		"/facturas/1":                 "Soporte &lt;b&gt;",
+		"/clientes":                   "Juan Pérez",
+		"/productos":                  "Todavía no hay productos",
+		"/recordatorios":              "Solo avisar",
+		"/facturas/1/factura.xml":     "<numeroAutorizacion>",
+		"/facturas/1/ride.pdf":        "%PDF",
+		"/facturas/2":                 "Modifica la factura",
+		"/facturas?tipo=nota_credito": "NC",
+		"/facturas/2/ride.pdf":        "%PDF",
+		"/static/estilo.css":          "--acento",
 	} {
 		res, err := http.Get(srv.URL + ruta)
 		if err != nil {

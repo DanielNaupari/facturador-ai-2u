@@ -2,7 +2,7 @@
 <p class="migas"><a href="{{enlace .Emisor "/facturas"}}">Facturas</a> /</p>
 <div class="encabezado fila">
   <div>
-    <h1>{{if $f.Numero}}Factura {{$f.Numero}}{{else}}Borrador #{{$f.ID}}{{end}}</h1>
+    <h1>{{if $f.EsNotaCredito}}Nota de crédito{{else}}Factura{{end}} {{if $f.Numero}}{{$f.Numero}}{{else}}· borrador #{{$f.ID}}{{end}}</h1>
     <p class="tenue">{{$f.Comprador.RazonSocial}} · {{if $f.FechaEmision}}emitida el {{fecha $f.FechaEmision}}{{else}}creada el {{fecha $f.CreadoEn}}{{end}}</p>
   </div>
   <div class="acciones">
@@ -19,6 +19,19 @@
 </div>
 {{end}}
 
+{{if $f.EsNotaCredito}}
+<div class="alerta info">
+  <strong>Modifica la factura <a href="{{enlace .Emisor (printf "/facturas/%d" $f.DocModificadoID)}}">{{$f.DocModificado}}</a></strong>{{if $f.FechaDocModificado}} del {{fecha $f.FechaDocModificado}}{{end}}
+  <p>Motivo: {{$f.Motivo}}</p>
+</div>
+{{end}}
+{{if .Datos.Notas}}
+<div class="alerta info">
+  <strong>Notas de crédito sobre esta factura</strong>
+  <ul>{{range .Datos.Notas}}<li><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">{{if .Numero}}{{.Numero}}{{else}}Borrador #{{.ID}}{{end}}</a> · {{dinero .ImporteTotal}} · {{(estado .Estado).Texto}}</li>{{end}}</ul>
+</div>
+{{end}}
+
 <div class="dos">
   <section class="tarjeta">
     <h2>Cliente</h2>
@@ -27,7 +40,7 @@
       <dt>{{tipoID $f.Comprador.TipoIdentificacion}}</dt><dd>{{$f.Comprador.Identificacion}}</dd>
       {{if $f.Comprador.Direccion}}<dt>Dirección</dt><dd>{{$f.Comprador.Direccion}}</dd>{{end}}
       <dt>Correo</dt><dd>{{if $f.CompradorEmail}}{{$f.CompradorEmail}}{{else}}<span class="tenue">sin correo</span>{{end}}</dd>
-      <dt>Forma de pago</dt><dd>{{formaPago $f.FormaPago}}{{if $f.PlazoDias}} · {{$f.PlazoDias}} días{{end}}</dd>
+      {{if not $f.EsNotaCredito}}<dt>Forma de pago</dt><dd>{{formaPago $f.FormaPago}}{{if $f.PlazoDias}} · {{$f.PlazoDias}} días{{end}}</dd>{{end}}
     </dl>
   </section>
   <section class="tarjeta">

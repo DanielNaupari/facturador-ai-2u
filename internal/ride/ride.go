@@ -1,4 +1,5 @@
-// Package ride genera el RIDE: la representación impresa (PDF) de la factura.
+// Package ride genera el RIDE: la representación impresa (PDF) de la factura
+// o de la nota de crédito.
 package ride
 
 import (
@@ -26,6 +27,13 @@ type Linea struct {
 }
 
 type Datos struct {
+	// CodDoc es el tipo de comprobante: 01 factura (por omisión) o 04 nota de crédito.
+	CodDoc string
+	// Solo en notas de crédito.
+	DocModificado      string
+	FechaDocModificado *time.Time
+	Motivo             string
+
 	Emisor             sri.Emisor
 	Comprador          sri.Comprador
 	Email              string
@@ -53,6 +61,11 @@ const (
 )
 
 func Generar(d Datos) ([]byte, error) {
+	if d.CodDoc == "" {
+		d.CodDoc = sri.CodDocFactura
+	}
+	esNC := d.CodDoc == sri.CodDocNotaCredito
+	titulo := sri.NombresDoc[d.CodDoc]
 	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(mx, mx, mx)
 	pdf.SetAutoPageBreak(true, 15)
@@ -64,7 +77,11 @@ func Generar(d Datos) ([]byte, error) {
 		pdf.SetY(-10)
 		pdf.SetFont("Helvetica", "", 7)
 		pdf.SetTextColor(120, 120, 120)
-		pdf.CellFormat(0, 4, tr(fmt.Sprintf("Factura %s · página %d", d.Numero, pdf.PageNo())), "", 0, "R", false, 0, "")
+		pie := "Factura"
+		if esNC {
+			pie = "Nota de crédito"
+		}
+		pdf.CellFormat(0, 4, tr(fmt.Sprintf("%s %s · página %d", pie, d.Numero, pdf.PageNo())), "", 0, "R", false, 0, "")
 		pdf.SetTextColor(0, 0, 0)
 	})
 	pdf.AddPage()
@@ -139,7 +156,7 @@ func Generar(d Datos) ([]byte, error) {
 	}
 	linea("R.U.C.: "+e.RUC, "B", 10)
 	pdf.Ln(1)
-	linea("FACTURA", "B", 12)
+	linea(titulo, "B", 12)
 	linea("No. "+d.Numero, "", 10)
 	pdf.Ln(1)
 	linea("NÚMERO DE AUTORIZACIÓN", "B", 8)
@@ -194,9 +211,27 @@ func Generar(d Datos) ([]byte, error) {
 	}
 	pdf.Ln(1)
 	fila("Razón social / Nombres:", d.Comprador.RazonSocial, "Identificación:", d.Comprador.Identificacion)
-	fila("Fecha de emisión:", d.FechaEmision.Format("02/01/2006"), "Guía de remisión:", "")
+	if esNC {
+		fila("Fecha de emisión:", d.FechaEmision.Format("02/01/2006"), "", "")
+	} else {
+		fila("Fecha de emisión:", d.FechaEmision.Format("02/01/2006"), "Guía de remisión:", "")
+	}
 	if d.Comprador.Direccion != "" {
 		fila("Dirección:", d.Comprador.Direccion, "", "")
+	}
+	if esNC {
+		pdf.Line(mx+2, pdf.GetY()+0.5, mx+ancho-2, pdf.GetY()+0.5)
+		pdf.Ln(1)
+		fsus := ""
+		if d.FechaDocModificado != nil {
+			fsus = d.FechaDocModificado.Format("02/01/2006")
+		}
+		fila("Comprobante que se modifica:", "FACTURA "+d.DocModificado, "Fecha emisión:", fsus)
+		pdf.SetX(mx + 2)
+		pdf.SetFont("Helvetica", "B", 8)
+		pdf.CellFormat(42, 5, tr("Razón de modificación:"), "", 0, "L", false, 0, "")
+		pdf.SetFont("Helvetica", "", 8)
+		pdf.MultiCell(ancho-46, 5, tr(d.Motivo), "", "L", false)
 	}
 	pdf.Rect(mx, y, ancho, pdf.GetY()+1-y, "D")
 
@@ -265,18 +300,21 @@ func Generar(d Datos) ([]byte, error) {
 	}
 	pdf.Rect(mx, yInfo, infoW, max(pdf.GetY()-yInfo, 6)+1, "D")
 	pdf.SetY(max(pdf.GetY(), yInfo+6) + 4)
-	pdf.SetFont("Helvetica", "B", 8)
-	pdf.CellFormat(80, 6, tr("Forma de pago"), "1", 0, "C", true, 0, "")
-	pdf.CellFormat(30, 6, tr("Valor"), "1", 1, "C", true, 0, "")
-	pdf.SetFont("Helvetica", "", 7.5)
-	fp := fmt.Sprintf("%s - %s", d.FormaPago, sri.FormasPago[d.FormaPago])
-	if d.PlazoDias > 0 {
-		fp = fmt.Sprintf("%s · %d días", fp, d.PlazoDias)
+	// La nota de crédito no lleva forma de pago.
+	if !esNC {
+		pdf.SetFont("Helvetica", "B", 8)
+		pdf.CellFormat(80, 6, tr("Forma de pago"), "1", 0, "C", true, 0, "")
+		pdf.CellFormat(30, 6, tr("Valor"), "1", 1, "C", true, 0, "")
+		pdf.SetFont("Helvetica", "", 7.5)
+		fp := fmt.Sprintf("%s - %s", d.FormaPago, sri.FormasPago[d.FormaPago])
+		if d.PlazoDias > 0 {
+			fp = fmt.Sprintf("%s · %d días", fp, d.PlazoDias)
+		}
+		pdf.SetFont("Helvetica", "", 6.5)
+		pdf.CellFormat(80, 6, tr(recortar(fp, 72)), "1", 0, "L", false, 0, "")
+		pdf.SetFont("Helvetica", "", 7.5)
+		pdf.CellFormat(30, 6, d.ImporteTotal.StringFixed(2), "1", 1, "R", false, 0, "")
 	}
-	pdf.SetFont("Helvetica", "", 6.5)
-	pdf.CellFormat(80, 6, tr(recortar(fp, 72)), "1", 0, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 7.5)
-	pdf.CellFormat(30, 6, d.ImporteTotal.StringFixed(2), "1", 1, "R", false, 0, "")
 
 	totX := mx + infoW + 4
 	totW := ancho - infoW - 4
@@ -301,8 +339,12 @@ func Generar(d Datos) ([]byte, error) {
 			tot("IVA "+g.Tarifa.String()+"%", g.Valor, false)
 		}
 	}
-	tot("PROPINA", decimal.Zero, false)
-	tot("VALOR TOTAL", d.ImporteTotal, true)
+	if esNC {
+		tot("VALOR TOTAL", d.ImporteTotal, true)
+	} else {
+		tot("PROPINA", decimal.Zero, false)
+		tot("VALOR TOTAL", d.ImporteTotal, true)
+	}
 
 	var out bytes.Buffer
 	if err := pdf.Output(&out); err != nil {

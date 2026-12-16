@@ -45,7 +45,13 @@ type Linea struct {
 }
 
 type Factura struct {
-	ID                 int64                `json:"id"`
+	ID              int64  `json:"id"`
+	CodDoc          string `json:"cod_doc"`
+	DocModificadoID *int64 `json:"doc_modificado_id,omitempty"`
+	Motivo          string `json:"motivo,omitempty"`
+	// Solo en notas de crédito: número y fecha de la factura que modifican.
+	DocModificado      string               `json:"doc_modificado,omitempty"`
+	FechaDocModificado *time.Time           `json:"fecha_doc_modificado,omitempty"`
 	EmisorID           int64                `json:"-"`
 	PuntoEmisionID     int64                `json:"-"`
 	ClienteID          int64                `json:"cliente_id"`
@@ -111,7 +117,20 @@ func numero(estab, pto string, sec *int64) string {
 	return fmt.Sprintf("%s-%s-%09d", estab, pto, *sec)
 }
 
-const facturaCols = `f.id, f.emisor_id, f.punto_emision_id, f.cliente_id, f.ambiente, f.estado, p.establecimiento, p.punto_emision,
+// EsNotaCredito dice si el comprobante es una nota de crédito.
+func (f *Factura) EsNotaCredito() bool { return f.CodDoc == sri.CodDocNotaCredito }
+
+// NombreDoc es "factura" o "nota de crédito", para mensajes.
+func (f *Factura) NombreDoc() string { return NombreDoc(f.CodDoc) }
+
+func NombreDoc(codDoc string) string {
+	if codDoc == sri.CodDocNotaCredito {
+		return "nota de crédito"
+	}
+	return "factura"
+}
+
+const facturaCols = `f.id, f.cod_doc, f.doc_modificado_id, f.motivo, f.emisor_id, f.punto_emision_id, f.cliente_id, f.ambiente, f.estado, p.establecimiento, p.punto_emision,
 	f.secuencial, f.clave_acceso, f.fecha_emision, f.comprador_tipo_id, f.comprador_identificacion, f.comprador_razon_social,
 	f.comprador_direccion, f.comprador_email, f.forma_pago, f.plazo_dias, f.subtotal, f.total_descuento, f.total_iva,
 	f.importe_total, f.info_adicional, f.observaciones, f.xml_firmado, f.firma_serial, f.numero_autorizacion,
@@ -122,7 +141,7 @@ const facturaFrom = ` FROM facturas f JOIN puntos_emision p ON p.id = f.punto_em
 
 func scanFactura(r pgx.Row) (*Factura, error) {
 	var f Factura
-	err := r.Scan(&f.ID, &f.EmisorID, &f.PuntoEmisionID, &f.ClienteID, &f.Ambiente, &f.Estado, &f.Estab, &f.PtoEmi,
+	err := r.Scan(&f.ID, &f.CodDoc, &f.DocModificadoID, &f.Motivo, &f.EmisorID, &f.PuntoEmisionID, &f.ClienteID, &f.Ambiente, &f.Estado, &f.Estab, &f.PtoEmi,
 		&f.Secuencial, &f.ClaveAcceso, &f.FechaEmision, &f.Comprador.TipoIdentificacion, &f.Comprador.Identificacion,
 		&f.Comprador.RazonSocial, &f.Comprador.Direccion, &f.CompradorEmail, &f.FormaPago, &f.PlazoDias, &f.Subtotal,
 		&f.TotalDescuento, &f.TotalIVA, &f.ImporteTotal, &f.InfoAdicional, &f.Observaciones, &f.XMLFirmado, &f.FirmaSerial,
@@ -136,6 +155,22 @@ func scanFactura(r pgx.Row) (*Factura, error) {
 	}
 	f.Numero = numero(f.Estab, f.PtoEmi, f.Secuencial)
 	return &f, nil
+}
+
+// cargarDocModificado completa número y fecha de la factura que modifica una
+// nota de crédito.
+func (a *App) cargarDocModificado(ctx context.Context, q dbtx, f *Factura) error {
+	if f.DocModificadoID == nil {
+		return nil
+	}
+	var estab, pto string
+	var sec *int64
+	if err := q.QueryRow(ctx, `SELECT p.establecimiento, p.punto_emision, f.secuencial, f.fecha_emision`+facturaFrom+` WHERE f.id = $1`,
+		*f.DocModificadoID).Scan(&estab, &pto, &sec, &f.FechaDocModificado); err != nil {
+		return err
+	}
+	f.DocModificado = numero(estab, pto, sec)
+	return nil
 }
 
 func (a *App) cargarLineas(ctx context.Context, q dbtx, f *Factura) error {
@@ -165,28 +200,37 @@ func (a *App) ObtenerFactura(ctx context.Context, emisorID, id int64) (*Factura,
 	if err != nil {
 		return nil, err
 	}
+	if err := a.cargarDocModificado(ctx, a.DB, f); err != nil {
+		return nil, err
+	}
 	return f, a.cargarLineas(ctx, a.DB, f)
 }
 
 // BuscarFacturaPorNumero acepta "001-001-000000123" o solo el secuencial.
 func (a *App) BuscarFacturaPorNumero(ctx context.Context, emisorID int64, num string) (*Factura, error) {
+	return a.BuscarComprobantePorNumero(ctx, emisorID, sri.CodDocFactura, num)
+}
+
+// BuscarComprobantePorNumero busca una factura (01) o nota de crédito (04)
+// por su número. La numeración es independiente por tipo.
+func (a *App) BuscarComprobantePorNumero(ctx context.Context, emisorID int64, codDoc, num string) (*Factura, error) {
 	num = strings.TrimSpace(num)
 	partes := strings.Split(num, "-")
 	var sec int64
 	if _, err := fmt.Sscan(partes[len(partes)-1], &sec); err != nil {
 		return nil, fmt.Errorf("número de factura inválido: %q", num)
 	}
-	q := `SELECT f.id` + facturaFrom + ` WHERE f.emisor_id = $1 AND f.secuencial = $2`
-	args := []any{emisorID, sec}
+	q := `SELECT f.id` + facturaFrom + ` WHERE f.emisor_id = $1 AND f.secuencial = $2 AND f.cod_doc = $3`
+	args := []any{emisorID, sec, codDoc}
 	if len(partes) == 3 {
-		q += ` AND p.establecimiento = $3 AND p.punto_emision = $4`
+		q += ` AND p.establecimiento = $4 AND p.punto_emision = $5`
 		args = append(args, partes[0], partes[1])
 	}
 	q += ` ORDER BY f.ambiente DESC, f.id DESC LIMIT 1`
 	var id int64
 	if err := a.DB.QueryRow(ctx, q, args...).Scan(&id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, fmt.Errorf("no existe la factura %s", num)
+			return nil, fmt.Errorf("no existe la %s %s", NombreDoc(codDoc), num)
 		}
 		return nil, err
 	}
@@ -370,12 +414,15 @@ func (a *App) CrearFactura(ctx context.Context, em *Emisor, in FacturaInput) (*F
 // todavía se puede corregir (borrador, devuelta o no autorizada).
 func (a *App) EditarFactura(ctx context.Context, em *Emisor, id int64, in FacturaInput) (*Factura, error) {
 	err := a.enTx(ctx, func(tx pgx.Tx) error {
-		var estado string
-		if err := tx.QueryRow(ctx, `SELECT estado FROM facturas WHERE id = $1 AND emisor_id = $2 FOR UPDATE`, id, em.ID).Scan(&estado); err != nil {
+		var estado, codDoc string
+		if err := tx.QueryRow(ctx, `SELECT estado, cod_doc FROM facturas WHERE id = $1 AND emisor_id = $2 FOR UPDATE`, id, em.ID).Scan(&estado, &codDoc); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("no existe la factura %d", id)
 			}
 			return err
+		}
+		if codDoc != sri.CodDocFactura {
+			return fmt.Errorf("el comprobante %d es una nota de crédito: corrígela con editar_nota_credito", id)
 		}
 		if !Editable(estado) {
 			return fmt.Errorf("la factura %d está %s y ya no se puede editar", id, estado)
@@ -405,6 +452,7 @@ func (a *App) EliminarBorrador(ctx context.Context, emisorID, id int64) error {
 }
 
 type FiltroFacturas struct {
+	Tipo    string `json:"tipo,omitempty" jsonschema:"factura o nota_credito; vacío lista ambos"`
 	Estado  string `json:"estado,omitempty" jsonschema:"borrador, firmada, enviada, autorizada, devuelta, no_autorizada o anulada"`
 	Cliente string `json:"cliente,omitempty" jsonschema:"identificación o parte del nombre del cliente"`
 	Desde   string `json:"desde,omitempty" jsonschema:"fecha inicial YYYY-MM-DD"`
@@ -414,6 +462,7 @@ type FiltroFacturas struct {
 
 type FacturaResumen struct {
 	ID           int64           `json:"id"`
+	Tipo         string          `json:"tipo"`
 	Numero       string          `json:"numero,omitempty"`
 	Estado       string          `json:"estado"`
 	Ambiente     int             `json:"ambiente"`
@@ -443,15 +492,26 @@ func (a *App) ListarFacturas(ctx context.Context, emisorID int64, fl FiltroFactu
 		}
 		*p.dst = &t
 	}
-	rows, err := a.DB.Query(ctx, `SELECT f.id, p.establecimiento, p.punto_emision, f.secuencial, f.estado, f.ambiente, f.fecha_emision,
+	codDoc := ""
+	switch fl.Tipo {
+	case "":
+	case "factura", sri.CodDocFactura:
+		codDoc = sri.CodDocFactura
+	case "nota_credito", "nota de crédito", "nota_de_credito", sri.CodDocNotaCredito:
+		codDoc = sri.CodDocNotaCredito
+	default:
+		return nil, fmt.Errorf("tipo %q desconocido: usa factura o nota_credito", fl.Tipo)
+	}
+	rows, err := a.DB.Query(ctx, `SELECT f.id, f.cod_doc, p.establecimiento, p.punto_emision, f.secuencial, f.estado, f.ambiente, f.fecha_emision,
 		f.comprador_razon_social, f.comprador_identificacion, f.importe_total, f.creado_en, f.mensajes_sri`+facturaFrom+`
 		WHERE f.emisor_id = $1
 		  AND ($2 = '' OR f.estado = $2)
 		  AND ($3 = '' OR f.comprador_identificacion = $3 OR f.comprador_razon_social ILIKE '%' || $3 || '%')
 		  AND ($4::date IS NULL OR COALESCE(f.fecha_emision, f.creado_en::date) >= $4)
 		  AND ($5::date IS NULL OR COALESCE(f.fecha_emision, f.creado_en::date) <= $5)
+		  AND ($7 = '' OR f.cod_doc = $7)
 		ORDER BY COALESCE(f.fecha_emision, f.creado_en::date) DESC, f.id DESC LIMIT $6`,
-		emisorID, fl.Estado, strings.TrimSpace(fl.Cliente), desde, hasta, fl.Limite)
+		emisorID, fl.Estado, strings.TrimSpace(fl.Cliente), desde, hasta, fl.Limite, codDoc)
 	if err != nil {
 		return nil, err
 	}
@@ -459,13 +519,14 @@ func (a *App) ListarFacturas(ctx context.Context, emisorID int64, fl FiltroFactu
 	out := []FacturaResumen{}
 	for rows.Next() {
 		var r FacturaResumen
-		var estab, pto string
+		var estab, pto, cod string
 		var sec *int64
 		var ms []sri.Mensaje
-		if err := rows.Scan(&r.ID, &estab, &pto, &sec, &r.Estado, &r.Ambiente, &r.Fecha, &r.Cliente, &r.ClienteID, &r.ImporteTotal, &r.CreadoEn, &ms); err != nil {
+		if err := rows.Scan(&r.ID, &cod, &estab, &pto, &sec, &r.Estado, &r.Ambiente, &r.Fecha, &r.Cliente, &r.ClienteID, &r.ImporteTotal, &r.CreadoEn, &ms); err != nil {
 			return nil, err
 		}
 		r.Numero = numero(estab, pto, sec)
+		r.Tipo = NombreDoc(cod)
 		if (r.Estado == EstDevuelta || r.Estado == EstNoAutorizada) && len(ms) > 0 {
 			r.Problema = ms[0].String()
 		}

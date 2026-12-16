@@ -25,11 +25,19 @@ const instrucciones = `Eres el asistente de facturación electrónica ante el SR
 Al empezar una conversación llama a "resumen" y cuéntale en pocas líneas lo pendiente: avisos, recordatorios que tocan, borradores y facturas con problemas. Si no hay emisor, guíalo con "configurar_emisor".
 
 Para facturar:
-1. Ubica al cliente con "buscar_clientes"; si no existe, pide sus datos (identificación, razón social, correo) y créalo con "guardar_cliente". Nunca inventes RUC, cédulas ni correos.
+1. Ubica al cliente con "buscar_clientes"; si no existe, pide su identificación y su correo y créalo con "guardar_cliente". Con RUC, la razón social y la dirección se toman del SRI si no las das; con cédula o pasaporte pide también los nombres. Si "guardar_cliente" devuelve una advertencia (razón social distinta a la del SRI, RUC no activo), cuéntasela al usuario. Nunca inventes RUC, cédulas ni correos.
 2. Usa productos guardados ("buscar_productos") o líneas libres con descripción y precio.
 3. Crea el borrador con "crear_factura" y muestra cliente, líneas, subtotal, IVA y total, junto con los enlaces "dashboard" (para ver la factura) y "ride_pdf" que devuelve la herramienta. Haz lo mismo cada vez que "editar_factura" deje un borrador.
 4. Emite con "emitir_factura" solo cuando el usuario confirme de forma explícita ese borrador. En producción una factura emitida no se puede editar: solo se anula en el portal del SRI.
 5. Si el SRI la devuelve o no la autoriza, explica los mensajes en lenguaje simple, corrígela con "editar_factura" y vuelve a emitirla tras confirmar.
+
+Notas de crédito (devolución, descuento posterior o corrección de una factura ya autorizada):
+1. Ubica la factura y crea el borrador con "crear_nota_credito": factura, motivo (sale en el comprobante) y, si no es por el total, las líneas a acreditar. Sin líneas acredita la factura completa.
+2. Muestra la factura que modifica, el motivo, las líneas, el total y los enlaces "dashboard" y "ride_pdf".
+3. Emite con "emitir_nota_credito" solo con la confirmación explícita del usuario. Corrige una devuelta con "editar_nota_credito".
+No se emiten notas de crédito a consumidor final ni por más de lo que queda de la factura.
+
+Para ver los datos de un contribuyente en el SRI (razón social, estado, régimen, establecimientos) usa "consultar_ruc". Es un servicio no oficial del SRI: si falla, pide los datos al usuario.
 
 Los precios son sin IVA. Si el usuario da un precio con IVA incluido, calcula el precio sin IVA (dividiendo para 1 + tarifa) y confírmalo antes de crear la factura.
 Para facturas recurrentes ofrece "guardar_recordatorio": en el día indicado deja la factura en borrador (o solo avisa, o la emite si el usuario lo pide).
@@ -78,6 +86,7 @@ func (s *Servidor) registrar(srv *mcp.Server) {
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "ver_emisor", Description: "Muestra los datos del emisor, su punto de emisión, el ambiente y si la firma electrónica está lista y vigente."}, true, false), s.verEmisor)
 
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "guardar_cliente", Description: "Crea un cliente o actualiza uno existente (se identifica por RUC, cédula o pasaporte). Al actualizar solo cambia los campos enviados."}, false, false), s.guardarCliente)
+	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "consultar_ruc", Description: "Consulta un RUC en el SRI: razón social, estado (activo, suspendido), régimen, obligado a llevar contabilidad, agente de retención y establecimientos con su dirección. Sirve para crear clientes o configurar el emisor sin errores."}, true, false), s.consultarRUC)
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "buscar_clientes", Description: "Busca clientes por nombre, identificación o correo. Sin texto lista todos."}, true, false), s.buscarClientes)
 
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "guardar_producto", Description: "Crea un producto o servicio, o actualiza uno existente por su código (precio sin IVA, tarifa de IVA, activo)."}, false, false), s.guardarProducto)
@@ -91,6 +100,9 @@ func (s *Servidor) registrar(srv *mcp.Server) {
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "listar_facturas", Description: "Lista facturas filtrando por estado, cliente y rango de fechas."}, true, false), s.listarFacturas)
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "enviar_factura_por_correo", Description: "Envía (o reenvía) el RIDE en PDF y el XML autorizado al correo del cliente o a otro que indiques."}, false, false), s.enviarCorreo)
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "descargar_ride", Description: "Guarda el RIDE (PDF) y el XML de una factura en la carpeta de salida y devuelve las rutas. En borradores genera una vista previa con marca de agua."}, false, false), s.descargarRIDE)
+	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "crear_nota_credito", Description: "Crea una nota de crédito en BORRADOR sobre una factura autorizada (devolución, descuento o corrección). Sin items acredita la factura completa. No va al SRI ni consume numeración."}, false, false), s.crearNotaCredito)
+	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "editar_nota_credito", Description: "Reemplaza motivo y líneas de una nota de crédito en borrador, devuelta o no autorizada. Envía la nota completa."}, false, false), s.editarNotaCredito)
+	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "emitir_nota_credito", Description: "Firma la nota de crédito, la envía al SRI y espera la autorización; si sale autorizada se envía por correo al cliente. Úsala SOLO después de que el usuario confirme explícitamente el borrador."}, false, true), s.emitirNotaCredito)
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "marcar_anulada", Description: "Registra que una factura autorizada se anuló en el portal del SRI (o descarta una devuelta). No anula nada en el SRI: la anulación se hace en SRI en línea."}, false, true), s.marcarAnulada)
 
 	mcp.AddTool(srv, anotar(&mcp.Tool{Name: "guardar_recordatorio", Description: "Crea o modifica un recordatorio mensual para facturar a un cliente. En el día indicado deja la factura en borrador (accion=borrador), solo avisa (avisar) o la emite sola (emitir)."}, false, false), s.guardarRecordatorio)
@@ -249,6 +261,9 @@ type vistaLinea struct {
 
 type vistaFactura struct {
 	ID                 int64                `json:"id"`
+	Tipo               string               `json:"tipo"`
+	Modifica           string               `json:"modifica_factura,omitempty"`
+	Motivo             string               `json:"motivo,omitempty"`
 	Numero             string               `json:"numero,omitempty"`
 	Estado             string               `json:"estado"`
 	Ambiente           string               `json:"ambiente"`
@@ -276,7 +291,7 @@ type vistaFactura struct {
 
 func (s *Servidor) vista(f *core.Factura) vistaFactura {
 	v := vistaFactura{
-		ID: f.ID, Numero: f.Numero, Estado: f.Estado, Cliente: f.Comprador.RazonSocial, Identificacion: f.Comprador.Identificacion,
+		ID: f.ID, Tipo: f.NombreDoc(), Motivo: f.Motivo, Numero: f.Numero, Estado: f.Estado, Cliente: f.Comprador.RazonSocial, Identificacion: f.Comprador.Identificacion,
 		Email: f.CompradorEmail, FormaPago: f.FormaPago + " " + sri.FormasPago[f.FormaPago],
 		Subtotal: f.Subtotal.StringFixed(2), IVA: f.TotalIVA.StringFixed(2), Total: f.ImporteTotal.StringFixed(2),
 		InfoAdicional: f.InfoAdicional,
@@ -289,6 +304,13 @@ func (s *Servidor) vista(f *core.Factura) vistaFactura {
 	}
 	if f.TotalDescuento.IsPositive() {
 		v.Descuento = f.TotalDescuento.StringFixed(2)
+	}
+	if f.EsNotaCredito() {
+		v.FormaPago = ""
+		v.Modifica = f.DocModificado
+		if f.FechaDocModificado != nil {
+			v.Modifica += " del " + f.FechaDocModificado.Format("2006-01-02")
+		}
 	}
 	if f.FechaEmision != nil {
 		v.FechaEmision = f.FechaEmision.Format("2006-01-02")
@@ -329,9 +351,13 @@ func (s *Servidor) vista(f *core.Factura) vistaFactura {
 	case f.CorreoError != "":
 		v.Correo = "falló: " + f.CorreoError
 	}
+	emitir, editar := "emitir_factura", "editar_factura"
+	if f.EsNotaCredito() {
+		emitir, editar = "emitir_nota_credito", "editar_nota_credito"
+	}
 	switch f.Estado {
 	case core.EstBorrador:
-		v.Siguiente = "Muestra el borrador al usuario y, si lo confirma, llama a emitir_factura con confirmado=true."
+		v.Siguiente = "Muestra el borrador al usuario con los enlaces dashboard y ride_pdf y, si lo confirma, llama a " + emitir + " con confirmado=true."
 	case core.EstFirmada, core.EstEnviada:
 		v.Siguiente = "El SRI todavía la procesa. Se reintenta sola; puedes consultar_factura con actualizar_sri en unos minutos."
 	case core.EstAutorizada:
@@ -349,7 +375,7 @@ func (s *Servidor) vista(f *core.Factura) vistaFactura {
 			v.Siguiente += " Es del ambiente de pruebas: no tiene valor tributario."
 		}
 	case core.EstDevuelta, core.EstNoAutorizada:
-		v.Siguiente = "Explica los mensajes del SRI, corrige con editar_factura y vuelve a emitir tras confirmar."
+		v.Siguiente = "Explica los mensajes del SRI, corrige con " + editar + " y vuelve a emitir tras confirmar."
 	case core.EstAnulada:
 		v.Siguiente = "Anulada: " + f.AnuladaMotivo
 	}
@@ -375,20 +401,30 @@ func (s *Servidor) crearFactura(ctx context.Context, _ *mcp.CallToolRequest, in 
 }
 
 type facturaRef struct {
-	Factura string `json:"factura" jsonschema:"id de la factura o su número (001-001-000000123)"`
+	Factura string `json:"factura" jsonschema:"id del comprobante o número de la factura (001-001-000000123); para una nota de crédito por número antepone NC (NC 001-001-000000001)"`
 }
 
+// resolverFactura acepta un id, un número de factura o "NC <número>" para una
+// nota de crédito.
 func (s *Servidor) resolverFactura(ctx context.Context, em *core.Emisor, ref string) (*core.Factura, error) {
+	return s.resolverComprobante(ctx, em, ref, sri.CodDocFactura)
+}
+
+func (s *Servidor) resolverComprobante(ctx context.Context, em *core.Emisor, ref, codDoc string) (*core.Factura, error) {
 	ref = strings.TrimSpace(strings.TrimPrefix(ref, "#"))
+	if r := strings.ToUpper(ref); strings.HasPrefix(r, "NC") {
+		codDoc = sri.CodDocNotaCredito
+		ref = strings.TrimSpace(strings.TrimLeft(ref[2:], " :-"))
+	}
 	if ref == "" {
-		return nil, errors.New("indica la factura (id o número)")
+		return nil, errors.New("indica el comprobante (id o número)")
 	}
 	if !strings.Contains(ref, "-") && len(ref) < 9 {
 		if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
 			return s.app.ObtenerFactura(ctx, em.ID, id)
 		}
 	}
-	return s.app.BuscarFacturaPorNumero(ctx, em.ID, ref)
+	return s.app.BuscarComprobantePorNumero(ctx, em.ID, codDoc, ref)
 }
 
 type editarFacturaIn struct {
@@ -454,6 +490,9 @@ func (s *Servidor) emitirFactura(ctx context.Context, _ *mcp.CallToolRequest, in
 	if err != nil {
 		return nil, nil, err
 	}
+	if f.EsNotaCredito() {
+		return nil, nil, fmt.Errorf("el comprobante %d es una nota de crédito: usa emitir_nota_credito", f.ID)
+	}
 	f, err = s.app.EmitirFactura(ctx, em.ID, f.ID)
 	if err != nil {
 		return nil, nil, err
@@ -500,13 +539,23 @@ func (s *Servidor) listarFacturas(ctx context.Context, _ *mcp.CallToolRequest, i
 	if err != nil {
 		return nil, nil, err
 	}
-	total := decimal.Zero
+	total, notas := decimal.Zero, decimal.Zero
 	for _, f := range fs {
-		if f.Estado == core.EstAutorizada {
+		if f.Estado != core.EstAutorizada {
+			continue
+		}
+		if f.Tipo == core.NombreDoc(sri.CodDocNotaCredito) {
+			notas = notas.Add(f.ImporteTotal)
+		} else {
 			total = total.Add(f.ImporteTotal)
 		}
 	}
-	return nil, map[string]any{"facturas": fs, "cantidad": len(fs), "total_autorizado": total.StringFixed(2)}, nil
+	out := map[string]any{"facturas": fs, "cantidad": len(fs), "total_autorizado": total.StringFixed(2)}
+	if notas.IsPositive() {
+		out["notas_credito_autorizadas"] = notas.StringFixed(2)
+		out["neto"] = total.Sub(notas).StringFixed(2)
+	}
+	return nil, out, nil
 }
 
 type correoIn struct {
@@ -553,17 +602,14 @@ func (s *Servidor) descargarRIDE(ctx context.Context, _ *mcp.CallToolRequest, in
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, nil, err
 	}
-	base := f.Numero
-	if base == "" {
-		base = fmt.Sprintf("borrador-%d", f.ID)
-	}
-	pdfPath := filepath.Join(dir, "factura-"+base+".pdf")
+	base := core.NombreArchivo(f)
+	pdfPath := filepath.Join(dir, base+".pdf")
 	if err := os.WriteFile(pdfPath, pdf, 0o640); err != nil {
 		return nil, nil, err
 	}
 	out := map[string]any{"pdf": pdfPath, "url": s.url(fmt.Sprintf("/facturas/%d/ride.pdf", f.ID))}
 	if x, _, err := s.app.XMLAutorizado(ctx, em.ID, f.ID); err == nil {
-		xmlPath := filepath.Join(dir, "factura-"+base+".xml")
+		xmlPath := filepath.Join(dir, base+".xml")
 		if err := os.WriteFile(xmlPath, []byte(x), 0o640); err != nil {
 			return nil, nil, err
 		}
@@ -593,6 +639,104 @@ func (s *Servidor) marcarAnulada(ctx context.Context, _ *mcp.CallToolRequest, in
 		return nil, nil, err
 	}
 	return nil, map[string]any{"factura": s.vista(f), "recuerda": "Si estaba autorizada, la anulación también debe hacerse en SRI en línea y el cliente debe aceptarla."}, nil
+}
+
+// ---- notas de crédito ----
+
+type crearNCIn struct {
+	ConEmisor
+	core.NotaCreditoInput
+}
+
+func (s *Servidor) crearNotaCredito(ctx context.Context, _ *mcp.CallToolRequest, in crearNCIn) (*mcp.CallToolResult, any, error) {
+	ctx = s.ctx(ctx)
+	em, err := s.emisor(ctx, in.EmisorRUC)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := s.app.CrearNotaCredito(ctx, em, in.NotaCreditoInput)
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"nota_credito": s.vista(f)}, nil
+}
+
+type notaRef struct {
+	NotaCredito string `json:"nota_credito" jsonschema:"id de la nota de crédito o su número (001-001-000000123)"`
+}
+
+func (s *Servidor) resolverNota(ctx context.Context, em *core.Emisor, ref string) (*core.Factura, error) {
+	f, err := s.resolverComprobante(ctx, em, ref, sri.CodDocNotaCredito)
+	if err != nil {
+		return nil, err
+	}
+	if !f.EsNotaCredito() {
+		return nil, fmt.Errorf("el comprobante %d es una factura, no una nota de crédito", f.ID)
+	}
+	return f, nil
+}
+
+type editarNCIn struct {
+	ConEmisor
+	notaRef
+	core.NotaCreditoInput
+}
+
+func (s *Servidor) editarNotaCredito(ctx context.Context, _ *mcp.CallToolRequest, in editarNCIn) (*mcp.CallToolResult, any, error) {
+	ctx = s.ctx(ctx)
+	em, err := s.emisor(ctx, in.EmisorRUC)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := s.resolverNota(ctx, em, in.NotaCredito)
+	if err != nil {
+		return nil, nil, err
+	}
+	if f, err = s.app.EditarNotaCredito(ctx, em, f.ID, in.NotaCreditoInput); err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"nota_credito": s.vista(f)}, nil
+}
+
+type emitirNCIn struct {
+	ConEmisor
+	notaRef
+	Confirmado bool `json:"confirmado" jsonschema:"true solo si el usuario confirmó explícitamente esta nota de crédito"`
+}
+
+func (s *Servidor) emitirNotaCredito(ctx context.Context, _ *mcp.CallToolRequest, in emitirNCIn) (*mcp.CallToolResult, any, error) {
+	ctx = s.ctx(ctx)
+	if !in.Confirmado {
+		return nil, nil, errors.New("antes de emitir muestra el borrador de la nota de crédito al usuario y pide su confirmación; luego llama con confirmado=true")
+	}
+	em, err := s.emisor(ctx, in.EmisorRUC)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := s.resolverNota(ctx, em, in.NotaCredito)
+	if err != nil {
+		return nil, nil, err
+	}
+	if f, err = s.app.EmitirFactura(ctx, em.ID, f.ID); err != nil {
+		return nil, nil, err
+	}
+	return nil, map[string]any{"nota_credito": s.vista(f)}, nil
+}
+
+type rucIn struct {
+	RUC string `json:"ruc" jsonschema:"RUC de 13 dígitos"`
+}
+
+func (s *Servidor) consultarRUC(ctx context.Context, _ *mcp.CallToolRequest, in rucIn) (*mcp.CallToolResult, any, error) {
+	info, err := s.app.ConsultarRUC(s.ctx(ctx), in.RUC)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]any{"contribuyente": info, "activo": info.Activo(), "fuente": "Catastro del SRI (servicio público no oficial)"}
+	if r := info.RegimenFacturador(); r != "" {
+		out["regimen"] = r
+	}
+	return nil, out, nil
 }
 
 // ---- recordatorios y avisos ----

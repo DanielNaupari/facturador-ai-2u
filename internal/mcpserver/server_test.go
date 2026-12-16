@@ -70,7 +70,8 @@ func TestHerramientasYEsquemas(t *testing.T) {
 	}
 	for _, n := range []string{"resumen", "configurar_emisor", "guardar_cliente", "buscar_clientes", "guardar_producto",
 		"crear_factura", "editar_factura", "emitir_factura", "consultar_factura", "listar_facturas", "guardar_recordatorio",
-		"listar_recordatorios", "marcar_avisos_leidos", "catalogos_sri", "descargar_ride", "enviar_factura_por_correo"} {
+		"listar_recordatorios", "marcar_avisos_leidos", "catalogos_sri", "descargar_ride", "enviar_factura_por_correo",
+		"crear_nota_credito", "editar_nota_credito", "emitir_nota_credito", "consultar_ruc"} {
 		if porNombre[n] == nil {
 			t.Errorf("falta la herramienta %s", n)
 		}
@@ -138,5 +139,53 @@ func TestFlujoPorChat(t *testing.T) {
 	}
 	if msg := llamarError(t, ses, "crear_factura", map[string]any{"cliente": "nadie", "items": []any{map[string]any{"descripcion": "x", "precio_unitario": 1}}}); !strings.Contains(msg, "guardar_cliente") {
 		t.Fatalf("error de cliente inexistente poco útil: %s", msg)
+	}
+}
+
+func TestNotaCreditoYRUCPorChat(t *testing.T) {
+	ses, e := conectar(t)
+
+	// Cliente solo con RUC: el resto sale del SRI (catastro falso en pruebas).
+	r := llamar(t, ses, "guardar_cliente", map[string]any{"identificacion": "1790890392001", "email": "pagos@grya.test"})
+	if r["cliente"].(map[string]any)["razon_social"] != "GRYA CIA. LTDA." || r["advertencia"] == nil {
+		t.Fatalf("cliente desde el SRI: %v", r)
+	}
+	r = llamar(t, ses, "consultar_ruc", map[string]any{"ruc": "1790890392001"})
+	if r["activo"] != true || r["regimen"] != "general" {
+		t.Fatalf("consultar_ruc: %v", r)
+	}
+
+	llamar(t, ses, "crear_factura", map[string]any{"cliente": "1790890392001", "items": []any{map[string]any{"descripcion": "Kallary", "precio_unitario": 90}}})
+	llamar(t, ses, "emitir_factura", map[string]any{"factura": "1", "confirmado": true})
+
+	r = llamar(t, ses, "crear_nota_credito", map[string]any{"factura": "001-001-000000001", "motivo": "Devolución"})
+	nc := r["nota_credito"].(map[string]any)
+	if nc["tipo"] != "nota de crédito" || nc["total"] != "103.50" || !strings.HasPrefix(nc["modifica_factura"].(string), "001-001-000000001") ||
+		!strings.Contains(nc["siguiente_paso"].(string), "emitir_nota_credito") || nc["dashboard"] == nil {
+		t.Fatalf("borrador de nota: %v", nc)
+	}
+	// emitir_factura no emite notas de crédito y emitir_nota_credito pide confirmación.
+	if msg := llamarError(t, ses, "emitir_factura", map[string]any{"factura": "2", "confirmado": true}); !strings.Contains(msg, "emitir_nota_credito") {
+		t.Fatalf("emitir_factura con una nota: %s", msg)
+	}
+	if msg := llamarError(t, ses, "emitir_nota_credito", map[string]any{"nota_credito": "2", "confirmado": false}); !strings.Contains(msg, "confirm") {
+		t.Fatalf("sin confirmación: %s", msg)
+	}
+	r = llamar(t, ses, "emitir_nota_credito", map[string]any{"nota_credito": "2", "confirmado": true})
+	if nc = r["nota_credito"].(map[string]any); nc["estado"] != "autorizada" || nc["numero"] != "001-001-000000001" {
+		t.Fatalf("nota emitida: %v", nc)
+	}
+	// Por número: sin prefijo es la factura, con NC es la nota.
+	if r = llamar(t, ses, "consultar_factura", map[string]any{"factura": "NC 001-001-000000001"}); r["factura"].(map[string]any)["tipo"] != "nota de crédito" {
+		t.Fatalf("NC por número: %v", r)
+	}
+	r = llamar(t, ses, "listar_facturas", nil)
+	if r["neto"] != "0.00" || r["notas_credito_autorizadas"] != "103.50" {
+		t.Fatalf("listar con notas: %v", r)
+	}
+	e.App.Cfg.DirSalida = t.TempDir()
+	r = llamar(t, ses, "descargar_ride", map[string]any{"factura": "2"})
+	if !strings.HasSuffix(r["pdf"].(string), "nota-credito-001-001-000000001.pdf") {
+		t.Fatalf("ride de la nota: %v", r)
 	}
 }

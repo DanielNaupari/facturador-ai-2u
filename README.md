@@ -46,6 +46,7 @@ Todo se hace por chat. Además tienes un dashboard de solo lectura para revisar 
 Desarrollado por **[AI-2U](https://ai-2u.com)**.
 
 - Requisitos tributarios y orden de trabajo: [docs/emisor-electronico-sri.md](docs/emisor-electronico-sri.md)
+- Servicios del SRI integrados, los que se pueden sumar y cómo hacerlo: [docs/integraciones-sri.md](docs/integraciones-sri.md)
 
 > Nunca subir al repo certificados `.p12`, contraseñas ni archivos `.env`.
 
@@ -66,8 +67,8 @@ El **worker** corre cada 30 s: ejecuta los recordatorios del día, reintenta las
 
 ```
 cmd/facturador        punto de entrada
-internal/sri          clave de acceso, XML v1.1.0, firma XAdES-BES, web services, catálogos
-internal/core         casos de uso: emisores, clientes, productos, facturas, emisión, recordatorios
+internal/sri          clave de acceso, XML de factura y nota de crédito, firma XAdES-BES, web services, consulta de RUC, catálogos
+internal/core         casos de uso: emisores, clientes, productos, facturas, notas de crédito, emisión, recordatorios
 internal/mcpserver    herramientas MCP (el chat)
 internal/web          dashboard (plantillas Go, sin JavaScript de framework)
 internal/ride         RIDE en PDF
@@ -135,13 +136,15 @@ Reinicia el agente después de configurarlo. El servidor le entrega sus instrucc
 ### Lo que puedes pedirle
 
 - «Configura mi empresa: RUC …, razón social …, dirección matriz …, RIMPE emprendedor, ambiente de pruebas, firma ai2u.»
-- «Agrega al cliente Comercial Andina, RUC 1790…001, correo pagos@andina.com.»
+- «Agrega al cliente con RUC 1790…001, correo pagos@andina.com.» La razón social y la dirección se toman del SRI; si el RUC no está activo o el nombre no coincide, te avisa.
+- «¿Qué dice el SRI del RUC 1790…001?» (estado, régimen, contabilidad, retención y establecimientos).
 - «Crea el servicio Soporte mensual a 450 dólares más IVA.»
 - «Factúrale a Andina el soporte de noviembre y 12 horas de desarrollo a 35.» → te muestra el borrador → «Sí, emítela».
+- «Hazle una nota de crédito a la factura 001-002-000000015 por devolución de las 12 horas de desarrollo.» → te muestra el borrador → «Sí, emítela». Sin indicar líneas, la nota es por el total de la factura.
 - «Recuérdame facturarle a Andina el soporte el día 1 de cada mes.»
 - «¿Qué tengo pendiente?», «¿Cuánto facturé en octubre?», «Reenvía la factura 001-001-000000012 a contabilidad@andina.com».
 
-El agente nunca emite sin tu confirmación explícita: la herramienta `emitir_factura` exige `confirmado=true` y sus instrucciones le piden mostrarte el borrador antes.
+El agente nunca emite sin tu confirmación explícita: `emitir_factura` y `emitir_nota_credito` exigen `confirmado=true` y sus instrucciones le piden mostrarte el borrador antes.
 
 ## Conectarse al SRI paso a paso
 
@@ -219,9 +222,9 @@ Si lo expones fuera de tu máquina (`HTTP_ADDR` distinto de localhost), define `
 make test
 ```
 
-- El XML se valida contra el XSD oficial de factura v1.1.0 (`internal/sri/testdata/xsd`).
+- El XML de la factura se valida contra el XSD oficial v1.1.0 (`internal/sri/testdata/xsd`). El de la nota de crédito se revisa por orden de elementos y, si copias su XSD oficial a esa carpeta, también contra el esquema.
 - La firma XAdES-BES se verifica con `xmlsec1` (independiente del código) y se comprueba que una alteración la invalida. Requiere `brew install libxmlsec1`.
-- Las pruebas de integración corren contra Postgres y un SRI simulado: emisión, devolución y corrección, SRI caído con reintento, numeración concurrente sin huecos ni duplicados, inmutabilidad, tope de consumidor final, recordatorios y el MCP de punta a punta.
+- Las pruebas de integración corren contra Postgres y un SRI simulado: emisión, devolución y corrección, SRI caído con reintento, numeración concurrente sin huecos ni duplicados, inmutabilidad, tope de consumidor final, notas de crédito (total, parcial, saldo y devolución), consulta de RUC, recordatorios y el MCP de punta a punta. La consulta de RUC usa un catastro falso: las pruebas no salen a internet.
 
 ## Pendiente de confirmar
 
@@ -229,7 +232,9 @@ make test
 - **Tarifas de IVA**: la tabla está en `internal/sri/catalogos.go` (15 % general, código 4).
 - **RIMPE negocio popular**: la leyenda viene de la ficha técnica 2.34; el XSD publicado solo acepta la de emprendedor.
 - **Chat desde apps web o móvil (claude.ai, ChatGPT, Gemini)**: necesita el MCP por HTTP con autenticación. Hoy funciona con agentes de escritorio y terminal (Claude Code y Desktop, Codex, Gemini CLI, opencode, Cursor…).
-- Fases siguientes: notas de crédito, retenciones e integración con Kallary.
+- **Nota de crédito sin probar contra el SRI real**: el XML sigue el esquema NotaCredito v1.1.0 y pasa las pruebas con el SRI simulado y la verificación de firma, pero todavía no se envió una al SRI. Antes de la primera en producción, emite una en el ambiente de pruebas (o valida contra el XSD oficial copiándolo a `internal/sri/testdata/xsd/NotaCredito_V1.1.0.xsd`).
+- **Consulta de RUC**: usa el servicio público de la página del SRI, que no es una API oficial. Si deja de responder, los clientes se crean con los datos que dé el usuario.
+- Fases siguientes: retenciones, validar facturas de proveedores, nota de débito, resumen para el ATS e integración con Kallary. Detalle y cómo sumarlas en [docs/integraciones-sri.md](docs/integraciones-sri.md).
 
 ## Licencia
 

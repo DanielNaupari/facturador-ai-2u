@@ -36,6 +36,8 @@ type App struct {
 	SRI   func(ambiente int) *sri.Cliente
 	// Pausa entre consultas de autorización cuando se espera la respuesta.
 	PausaAutorizacion time.Duration
+	// ConsultaRUC busca un RUC en el catastro del SRI. nil la desactiva.
+	ConsultaRUC func(ctx context.Context, ruc string) (*sri.InfoRUC, error)
 }
 
 func Nueva(pool *pgxpool.Pool, cfg *config.Config, log *slog.Logger) *App {
@@ -48,6 +50,7 @@ func Nueva(pool *pgxpool.Pool, cfg *config.Config, log *slog.Logger) *App {
 		PausaAutorizacion: 3 * time.Second,
 	}
 	a.SRI = func(amb int) *sri.Cliente { return sri.NuevoCliente(amb, cfg.SRIURLPruebas, cfg.SRIURLProduccion) }
+	a.ConsultaRUC = sri.NuevaConsultaRUC("").Consultar
 	if cfg.CorreoConfigurado() {
 		a.Correo = &mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Usuario: cfg.SMTPUsuario, Clave: cfg.SMTPClave, Remitente: cfg.SMTPRemitente}
 	}

@@ -160,22 +160,7 @@ func (f *Factura) XML() (string, error) {
 	e := f.Emisor
 	w := &xw{}
 	w.open("factura", "id", "comprobante", "version", "1.1.0")
-
-	w.open("infoTributaria")
-	w.el("ambiente", strconv.Itoa(e.Ambiente))
-	w.el("tipoEmision", "1")
-	w.el("razonSocial", Limpiar(e.RazonSocial))
-	w.opt("nombreComercial", Limpiar(e.NombreComercial))
-	w.el("ruc", e.RUC)
-	w.el("claveAcceso", f.ClaveAcceso)
-	w.el("codDoc", CodDocFactura)
-	w.el("estab", e.Estab)
-	w.el("ptoEmi", e.PtoEmi)
-	w.el("secuencial", fmt.Sprintf("%09d", f.Secuencial))
-	w.el("dirMatriz", Limpiar(e.DirMatriz))
-	w.opt("agenteRetencion", e.AgenteRetencion)
-	w.opt("contribuyenteRimpe", LeyendaRimpe(e.Regimen))
-	w.close("infoTributaria")
+	infoTributaria(w, e, f.ClaveAcceso, CodDocFactura, f.Secuencial)
 
 	w.open("infoFactura")
 	w.el("fechaEmision", f.FechaEmision.Format("02/01/2006"))
@@ -242,8 +227,33 @@ func (f *Factura) XML() (string, error) {
 	}
 	w.close("detalles")
 
+	infoAdicional(w, f.InfoAdicional)
+	w.close("factura")
+	return w.String(), nil
+}
+
+// infoTributaria es el bloque común a todos los comprobantes.
+func infoTributaria(w *xw, e Emisor, clave, codDoc string, secuencial int64) {
+	w.open("infoTributaria")
+	w.el("ambiente", strconv.Itoa(e.Ambiente))
+	w.el("tipoEmision", "1")
+	w.el("razonSocial", Limpiar(e.RazonSocial))
+	w.opt("nombreComercial", Limpiar(e.NombreComercial))
+	w.el("ruc", e.RUC)
+	w.el("claveAcceso", clave)
+	w.el("codDoc", codDoc)
+	w.el("estab", e.Estab)
+	w.el("ptoEmi", e.PtoEmi)
+	w.el("secuencial", fmt.Sprintf("%09d", secuencial))
+	w.el("dirMatriz", Limpiar(e.DirMatriz))
+	w.opt("agenteRetencion", e.AgenteRetencion)
+	w.opt("contribuyenteRimpe", LeyendaRimpe(e.Regimen))
+	w.close("infoTributaria")
+}
+
+func infoAdicional(w *xw, cs []CampoAdicional) {
 	var extra []CampoAdicional
-	for _, ca := range f.InfoAdicional {
+	for _, ca := range cs {
 		n, v := Limpiar(ca.Nombre), Limpiar(ca.Valor)
 		if n != "" && v != "" {
 			extra = append(extra, CampoAdicional{n, v})
@@ -256,12 +266,20 @@ func (f *Factura) XML() (string, error) {
 		}
 		w.close("infoAdicional")
 	}
-	w.close("factura")
-	return w.String(), nil
 }
 
 func (f *Factura) validar() error {
-	e := f.Emisor
+	if err := validarComun(f.Emisor, f.ClaveAcceso, f.Comprador, f.InfoAdicional, f.Detalles); err != nil {
+		return err
+	}
+	if FormasPago[f.FormaPago] == "" {
+		return fmt.Errorf("forma de pago %q desconocida", f.FormaPago)
+	}
+	return nil
+}
+
+// validarComun revisa lo que comparten factura y nota de crédito.
+func validarComun(e Emisor, clave string, c Comprador, info []CampoAdicional, detalles []Detalle) error {
 	switch {
 	case e.Ambiente != AmbientePruebas && e.Ambiente != AmbienteProduccion:
 		return errors.New("ambiente inválido")
@@ -269,16 +287,14 @@ func (f *Factura) validar() error {
 		return errors.New("RUC del emisor inválido")
 	case Limpiar(e.RazonSocial) == "" || Limpiar(e.DirMatriz) == "":
 		return errors.New("faltan razón social o dirección matriz del emisor")
-	case !ValidarClaveAcceso(f.ClaveAcceso):
+	case !ValidarClaveAcceso(clave):
 		return errors.New("clave de acceso inválida")
-	case FormasPago[f.FormaPago] == "":
-		return fmt.Errorf("forma de pago %q desconocida", f.FormaPago)
-	case len(f.InfoAdicional) > 15:
+	case len(info) > 15:
 		return errors.New("máximo 15 campos adicionales")
-	case Limpiar(f.Comprador.RazonSocial) == "":
+	case Limpiar(c.RazonSocial) == "":
 		return errors.New("falta la razón social del comprador")
 	}
-	for i, d := range f.Detalles {
+	for i, d := range detalles {
 		if Limpiar(d.Descripcion) == "" {
 			return fmt.Errorf("línea %d sin descripción", i+1)
 		}

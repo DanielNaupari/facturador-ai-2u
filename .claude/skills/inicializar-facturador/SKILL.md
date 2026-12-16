@@ -93,7 +93,7 @@ Cómo solicitarlo, con el usuario y la clave del **RUC que va a emitir** (el de 
 
 ## 6. Configurar la empresa
 
-Los datos salen del RUC. Si la persona no los sabe (es común no saber el régimen), se ven en SRI en línea → **RUC → Consulta**: la persona escribe su RUC y pulsa *Consultar* (el número lo escribe ella, no tú). Aparecen razón social, tipo de contribuyente, **régimen**, **obligado a llevar contabilidad**, **agente de retención** y **contribuyente especial**. Con **Mostrar establecimientos** se ven la dirección y el nombre comercial de cada establecimiento: usa la dirección del `001` como `dir_matriz`, completa y tal como figura, en lugar de solo la ciudad.
+Los datos salen del RUC. Lo más fácil: pide solo el RUC y usa la herramienta `consultar_ruc` del facturador; devuelve razón social, régimen, obligado a llevar contabilidad, agente de retención, contribuyente especial y los establecimientos con su dirección. Muéstraselos y que confirme. Si la consulta falla (es un servicio no oficial del SRI), se ven a mano en SRI en línea → **RUC → Consulta**: la persona escribe su RUC y pulsa *Consultar* (el número lo escribe ella, no tú). Aparecen razón social, tipo de contribuyente, **régimen**, **obligado a llevar contabilidad**, **agente de retención** y **contribuyente especial**. Con **Mostrar establecimientos** se ven la dirección y el nombre comercial de cada establecimiento: usa la dirección del `001` como `dir_matriz`, completa y tal como figura, en lugar de solo la ciudad.
 
 Pide los datos que falten y llama a `configurar_emisor` (herramienta MCP del facturador) con:
 

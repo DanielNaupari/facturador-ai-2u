@@ -1,17 +1,23 @@
 {{define "contenido"}}{{$d := .Datos}}
 <div class="encabezado">
   <h1>Facturas</h1>
-  <p class="tenue">{{len $d.Facturas}} en la lista · {{dinero $d.Total}} autorizado</p>
+  <p class="tenue">{{len $d.Facturas}} en la lista · {{dinero $d.Total}} autorizado neto</p>
 </div>
 
 <form class="filtros" method="get">
   <input type="hidden" name="e" value="{{.Emisor.RUC}}">
   <div class="tabs" role="list">
     {{range $d.Estados}}
-    <a role="listitem" href="{{enlace $.Emisor "/facturas" "estado" .Clave "mes" $d.Mes "cliente" $d.Filtro.Cliente}}" {{if eq .Clave $d.Filtro.Estado}}aria-current="true"{{end}}>{{.Nombre}}</a>
+    <a role="listitem" href="{{enlace $.Emisor "/facturas" "estado" .Clave "tipo" $d.Filtro.Tipo "mes" $d.Mes "cliente" $d.Filtro.Cliente}}" {{if eq .Clave $d.Filtro.Estado}}aria-current="true"{{end}}>{{.Nombre}}</a>
+    {{end}}
+  </div>
+  <div class="tabs" role="list">
+    {{range $d.Tipos}}
+    <a role="listitem" href="{{enlace $.Emisor "/facturas" "tipo" .Clave "estado" $d.Filtro.Estado "mes" $d.Mes "cliente" $d.Filtro.Cliente}}" {{if eq .Clave $d.Filtro.Tipo}}aria-current="true"{{end}}>{{.Nombre}}</a>
     {{end}}
   </div>
   <input type="hidden" name="estado" value="{{$d.Filtro.Estado}}">
+  <input type="hidden" name="tipo" value="{{$d.Filtro.Tipo}}">
   <div class="campos">
     <label class="oculto" for="mes">Mes</label>
     <input id="mes" type="month" name="mes" value="{{$d.Mes}}">

@@ -33,13 +33,16 @@ type EstadoFirma struct {
 }
 
 type Resumen struct {
-	Emisor                string           `json:"emisor"`
-	RUC                   string           `json:"ruc"`
-	Ambiente              string           `json:"ambiente"`
-	Mes                   string           `json:"mes"`
+	Emisor   string `json:"emisor"`
+	RUC      string `json:"ruc"`
+	Ambiente string `json:"ambiente"`
+	Mes      string `json:"mes"`
+	// Facturado e IVA del mes son netos: facturas menos notas de crédito.
 	FacturadoMes          decimal.Decimal  `json:"facturado_mes"`
 	IVAMes                decimal.Decimal  `json:"iva_mes"`
 	FacturasMes           int              `json:"facturas_autorizadas_mes"`
+	NotasCreditoMes       decimal.Decimal  `json:"notas_credito_mes"`
+	CantNotasCreditoMes   int              `json:"notas_credito_autorizadas_mes"`
 	PendientesSRI         []FacturaResumen `json:"pendientes_sri"`
 	ConProblemas          []FacturaResumen `json:"con_problemas"`
 	Borradores            []FacturaResumen `json:"borradores"`
@@ -58,9 +61,14 @@ func (a *App) Resumen(ctx context.Context, em *Emisor) (*Resumen, error) {
 		Emisor: em.RazonSocial, RUC: em.RUC, Ambiente: em.NombreAmbiente(), Mes: NombreMes(hoy),
 		CorreoConfigurado: a.Correo != nil,
 	}
-	if err := a.DB.QueryRow(ctx, `SELECT COALESCE(sum(importe_total), 0), COALESCE(sum(total_iva), 0), count(*)
+	if err := a.DB.QueryRow(ctx, `SELECT
+			COALESCE(sum(CASE WHEN cod_doc = '04' THEN -importe_total ELSE importe_total END), 0),
+			COALESCE(sum(CASE WHEN cod_doc = '04' THEN -total_iva ELSE total_iva END), 0),
+			count(*) FILTER (WHERE cod_doc = '01'),
+			COALESCE(sum(importe_total) FILTER (WHERE cod_doc = '04'), 0),
+			count(*) FILTER (WHERE cod_doc = '04')
 		FROM facturas WHERE emisor_id = $1 AND ambiente = $2 AND estado = 'autorizada' AND fecha_emision >= $3`,
-		em.ID, em.Ambiente, ini).Scan(&r.FacturadoMes, &r.IVAMes, &r.FacturasMes); err != nil {
+		em.ID, em.Ambiente, ini).Scan(&r.FacturadoMes, &r.IVAMes, &r.FacturasMes, &r.NotasCreditoMes, &r.CantNotasCreditoMes); err != nil {
 		return nil, err
 	}
 	var err error
@@ -127,7 +135,8 @@ func (a *App) facturasEn(ctx context.Context, emisorID int64, estados ...string)
 func (a *App) UltimosMeses(ctx context.Context, em *Emisor, n int) ([]MesTotal, error) {
 	hoy := a.hoy()
 	ini := time.Date(hoy.Year(), hoy.Month()-time.Month(n-1), 1, 0, 0, 0, 0, time.UTC)
-	rows, err := a.DB.Query(ctx, `SELECT to_char(fecha_emision, 'YYYY-MM'), sum(importe_total), count(*)
+	rows, err := a.DB.Query(ctx, `SELECT to_char(fecha_emision, 'YYYY-MM'),
+			sum(CASE WHEN cod_doc = '04' THEN -importe_total ELSE importe_total END), count(*) FILTER (WHERE cod_doc = '01')
 		FROM facturas WHERE emisor_id = $1 AND ambiente = $2 AND estado = 'autorizada' AND fecha_emision >= $3
 		GROUP BY 1`, em.ID, em.Ambiente, ini)
 	if err != nil {

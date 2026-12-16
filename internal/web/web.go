@@ -238,6 +238,10 @@ func (w *Web) inicio(rw http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var filtrosTipo = []struct{ Clave, Nombre string }{
+	{"", "Todos los comprobantes"}, {"factura", "Facturas"}, {"nota_credito", "Notas de crédito"},
+}
+
 var filtrosEstado = []struct{ Clave, Nombre string }{
 	{"", "Todas"}, {"autorizada", "Autorizadas"}, {"borrador", "Borradores"}, {"enviada", "En el SRI"},
 	{"devuelta", "Devueltas"}, {"no_autorizada", "No autorizadas"}, {"anulada", "Anuladas"},
@@ -246,7 +250,7 @@ var filtrosEstado = []struct{ Clave, Nombre string }{
 func (w *Web) facturas(rw http.ResponseWriter, r *http.Request) {
 	w.render(rw, r, "facturas", "Facturas", "facturas", func(em *core.Emisor) (any, error) {
 		q := r.URL.Query()
-		fl := core.FiltroFacturas{Estado: q.Get("estado"), Cliente: q.Get("cliente"), Limite: 200}
+		fl := core.FiltroFacturas{Tipo: q.Get("tipo"), Estado: q.Get("estado"), Cliente: q.Get("cliente"), Limite: 200}
 		if mes := q.Get("mes"); mes != "" {
 			if t, err := time.Parse("2006-01", mes); err == nil {
 				fl.Desde = t.Format("2006-01-02")
@@ -259,11 +263,16 @@ func (w *Web) facturas(rw http.ResponseWriter, r *http.Request) {
 		}
 		total := decimal.Zero
 		for _, f := range fs {
-			if f.Estado == core.EstAutorizada {
+			if f.Estado != core.EstAutorizada {
+				continue
+			}
+			if f.Tipo == core.NombreDoc(sri.CodDocNotaCredito) {
+				total = total.Sub(f.ImporteTotal)
+			} else {
 				total = total.Add(f.ImporteTotal)
 			}
 		}
-		return map[string]any{"Facturas": fs, "Filtro": fl, "Mes": q.Get("mes"), "Estados": filtrosEstado, "Total": total}, nil
+		return map[string]any{"Facturas": fs, "Filtro": fl, "Mes": q.Get("mes"), "Estados": filtrosEstado, "Tipos": filtrosTipo, "Total": total}, nil
 	})
 }
 
@@ -291,7 +300,13 @@ func (w *Web) factura(rw http.ResponseWriter, r *http.Request) {
 		if t, err := sri.Calcular(dets); err == nil {
 			grupos = t.Grupos
 		}
-		return map[string]any{"F": f, "Grupos": grupos}, nil
+		var notas []core.FacturaResumen
+		if !f.EsNotaCredito() {
+			if notas, err = w.app.NotasDeFactura(r.Context(), em.ID, f.ID); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]any{"F": f, "Grupos": grupos, "Notas": notas}, nil
 	})
 }
 
@@ -311,12 +326,8 @@ func (w *Web) ride(rw http.ResponseWriter, r *http.Request) {
 		w.error(rw, err)
 		return
 	}
-	nombre := f.Numero
-	if nombre == "" {
-		nombre = fmt.Sprintf("borrador-%d", f.ID)
-	}
 	rw.Header().Set("Content-Type", "application/pdf")
-	rw.Header().Set("Content-Disposition", `inline; filename="factura-`+nombre+`.pdf"`)
+	rw.Header().Set("Content-Disposition", `inline; filename="`+core.NombreArchivo(f)+`.pdf"`)
 	rw.Write(pdf) //nolint:errcheck
 }
 
@@ -337,7 +348,7 @@ func (w *Web) xml(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.Header().Set("Content-Type", "application/xml; charset=utf-8")
-	rw.Header().Set("Content-Disposition", `attachment; filename="factura-`+f.Numero+`.xml"`)
+	rw.Header().Set("Content-Disposition", `attachment; filename="`+core.NombreArchivo(f)+`.xml"`)
 	rw.Write([]byte(x)) //nolint:errcheck
 }
 

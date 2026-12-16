@@ -43,9 +43,9 @@ func (a *App) firmar(ctx context.Context, emisorID, id int64) error {
 		case EstFirmada, EstEnviada:
 			return nil // ya firmada: solo falta terminar el envío
 		case EstAutorizada:
-			return fmt.Errorf("la factura %s ya está autorizada", f.Numero)
+			return fmt.Errorf("la %s %s ya está autorizada", f.NombreDoc(), f.Numero)
 		case EstAnulada:
-			return fmt.Errorf("la factura %d está anulada", id)
+			return fmt.Errorf("la %s %d está anulada", f.NombreDoc(), id)
 		}
 		if err := a.cargarLineas(ctx, tx, f); err != nil {
 			return err
@@ -70,14 +70,23 @@ func (a *App) firmar(ctx context.Context, emisorID, id int64) error {
 			return err
 		}
 
-		// Los datos del comprador se toman del cliente al momento de emitir.
-		cli, err := scanCliente(tx.QueryRow(ctx, `SELECT `+clienteCols+` FROM clientes WHERE id = $1`, f.ClienteID))
-		if err != nil {
-			return err
-		}
-		comp := sri.Comprador{TipoIdentificacion: cli.TipoIdentificacion, Identificacion: cli.Identificacion, RazonSocial: cli.RazonSocial, Direccion: cli.Direccion}
-		if err := a.validarTope(comp, f.ImporteTotal); err != nil {
-			return err
+		// En la factura, los datos del comprador se toman del cliente al
+		// momento de emitir. En la nota de crédito son los de la factura.
+		comp := f.Comprador
+		var sustento *Factura
+		if f.EsNotaCredito() {
+			if sustento, err = a.sustentoParaFirmar(ctx, tx, f, em); err != nil {
+				return err
+			}
+		} else {
+			cli, err := scanCliente(tx.QueryRow(ctx, `SELECT `+clienteCols+` FROM clientes WHERE id = $1`, f.ClienteID))
+			if err != nil {
+				return err
+			}
+			comp = sri.Comprador{TipoIdentificacion: cli.TipoIdentificacion, Identificacion: cli.Identificacion, RazonSocial: cli.RazonSocial, Direccion: cli.Direccion}
+			if err := a.validarTope(comp, f.ImporteTotal); err != nil {
+				return err
+			}
 		}
 
 		// Secuencial: se reutiliza al corregir una devuelta, salvo que el SRI
@@ -88,13 +97,13 @@ func (a *App) firmar(ctx context.Context, emisorID, id int64) error {
 			if err := tx.QueryRow(ctx, `INSERT INTO secuenciales (punto_emision_id, ambiente, cod_doc, ultimo)
 				VALUES ($1, $2, $3, 1)
 				ON CONFLICT (punto_emision_id, ambiente, cod_doc) DO UPDATE SET ultimo = secuenciales.ultimo + 1
-				RETURNING ultimo`, pe.ID, em.Ambiente, sri.CodDocFactura).Scan(&n); err != nil {
+				RETURNING ultimo`, pe.ID, em.Ambiente, f.CodDoc).Scan(&n); err != nil {
 				return err
 			}
 			sec = &n
 		}
 		fecha := a.hoy()
-		clave, err := sri.ClaveAcceso(fecha, sri.CodDocFactura, em.RUC, em.Ambiente, pe.Establecimiento, pe.PuntoEmision, *sec, sri.CodigoNumerico())
+		clave, err := sri.ClaveAcceso(fecha, f.CodDoc, em.RUC, em.Ambiente, pe.Establecimiento, pe.PuntoEmision, *sec, sri.CodigoNumerico())
 		if err != nil {
 			return err
 		}
@@ -102,25 +111,47 @@ func (a *App) firmar(ctx context.Context, emisorID, id int64) error {
 		if f.CompradorEmail != "" && !tieneCampo(info, "email") {
 			info = append([]sri.CampoAdicional{{Nombre: "Email", Valor: recortar(f.CompradorEmail, 300)}}, info...)
 		}
-		doc := sri.Factura{
-			Emisor:        a.datosSRIEmisor(em),
-			Comprador:     comp,
-			FechaEmision:  fecha,
-			Secuencial:    *sec,
-			ClaveAcceso:   clave,
-			FormaPago:     f.FormaPago,
-			PlazoDias:     f.PlazoDias,
-			InfoAdicional: info,
-		}
+		var detalles []sri.Detalle
 		for _, l := range f.Lineas {
-			doc.Detalles = append(doc.Detalles, sri.Detalle{CodigoPrincipal: l.Codigo, Descripcion: l.Descripcion, Cantidad: l.Cantidad,
+			detalles = append(detalles, sri.Detalle{CodigoPrincipal: l.Codigo, Descripcion: l.Descripcion, Cantidad: l.Cantidad,
 				PrecioUnitario: l.PrecioUnitario, Descuento: l.Descuento, IVACodigoPorcentaje: l.IVACodigoPorcentaje})
 		}
-		tot, err := sri.Calcular(doc.Detalles)
+		tot, err := sri.Calcular(detalles)
 		if err != nil {
 			return err
 		}
-		comprobante, err := doc.XML()
+		var comprobante string
+		if sustento != nil {
+			if err := a.validarSaldo(ctx, tx, sustento, f.ID, tot.ImporteTotal); err != nil {
+				return err
+			}
+			nc := sri.NotaCredito{
+				Emisor:           a.datosSRIEmisor(em),
+				Comprador:        comp,
+				FechaEmision:     fecha,
+				Secuencial:       *sec,
+				ClaveAcceso:      clave,
+				NumDocModificado: sustento.Numero,
+				FechaDocSustento: *sustento.FechaEmision,
+				Motivo:           f.Motivo,
+				Detalles:         detalles,
+				InfoAdicional:    info,
+			}
+			comprobante, err = nc.XML()
+		} else {
+			doc := sri.Factura{
+				Emisor:        a.datosSRIEmisor(em),
+				Comprador:     comp,
+				FechaEmision:  fecha,
+				Secuencial:    *sec,
+				ClaveAcceso:   clave,
+				FormaPago:     f.FormaPago,
+				PlazoDias:     f.PlazoDias,
+				InfoAdicional: info,
+				Detalles:      detalles,
+			}
+			comprobante, err = doc.XML()
+		}
 		if err != nil {
 			return err
 		}
@@ -138,7 +169,7 @@ func (a *App) firmar(ctx context.Context, emisorID, id int64) error {
 			tot.TotalSinImpuestos, tot.TotalDescuento, tot.TotalIVA, tot.ImporteTotal, actor(ctx)); err != nil {
 			return err
 		}
-		return a.auditar(ctx, tx, emisorID, "firmar", "factura", id, map[string]any{
+		return a.auditar(ctx, tx, emisorID, "firmar", entidad(f.CodDoc), id, map[string]any{
 			"numero": numero(pe.Establecimiento, pe.PuntoEmision, sec), "clave_acceso": clave, "ambiente": em.Ambiente,
 			"certificado_serial": cert.Cert.SerialNumber.String(), "certificado_titular": cert.Cert.Subject.CommonName,
 		})
@@ -190,7 +221,7 @@ func (a *App) procesarSRI(ctx context.Context, id int64, esperar bool) error {
 					mensajes_sri = $4, proximo_intento = NULL WHERE id = $1 AND estado = 'enviada'`, id, num, fecha, nn(r.Mensajes)); err != nil {
 					return err
 				}
-				if err := a.auditar(ctx, a.DB, int64(emisorID), "autorizar", "factura", id, map[string]any{"numero_autorizacion": num}); err != nil {
+				if err := a.auditar(ctx, a.DB, int64(emisorID), "autorizar", "comprobante", id, map[string]any{"numero_autorizacion": num}); err != nil {
 					return err
 				}
 				if a.Correo != nil {
@@ -238,35 +269,36 @@ func (a *App) reprogramar(ctx context.Context, id int64, intentos int, causa err
 		var emisorID int64
 		if err := a.DB.QueryRow(ctx, `SELECT emisor_id FROM facturas WHERE id = $1`, id).Scan(&emisorID); err == nil {
 			a.avisar(ctx, a.DB, emisorID, "sri_sin_respuesta", //nolint:errcheck
-				fmt.Sprintf("El SRI no responde desde hace varios intentos para la factura %d. Sigue en cola: %s", id, causa), &id, nil)
+				fmt.Sprintf("El SRI no responde desde hace varios intentos para el comprobante %d. Sigue en cola: %s", id, causa), &id, nil)
 		}
 	}
 	return causa
 }
 
 func (a *App) rechazar(ctx context.Context, id, emisorID int64, estado string, ms []sri.Mensaje) error {
-	var num string
+	var num, codDoc string
 	err := a.enTx(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `UPDATE facturas f SET estado = $2, mensajes_sri = $3, proximo_intento = NULL
 			FROM puntos_emision p WHERE f.id = $1 AND p.id = f.punto_emision_id
-			RETURNING p.establecimiento || '-' || p.punto_emision || '-' || lpad(f.secuencial::text, 9, '0')`, id, estado, nn(ms)).Scan(&num); err != nil {
+			RETURNING p.establecimiento || '-' || p.punto_emision || '-' || lpad(f.secuencial::text, 9, '0'), f.cod_doc`, id, estado, nn(ms)).Scan(&num, &codDoc); err != nil {
 			return err
 		}
 		var partes []string
 		for _, m := range ms {
 			partes = append(partes, m.String())
 		}
-		texto := fmt.Sprintf("El SRI %s la factura %s: %s. Pídele al agente que la corrija y la vuelva a emitir.",
-			map[string]string{EstDevuelta: "devolvió", EstNoAutorizada: "no autorizó"}[estado], num, strings.Join(partes, "; "))
+		texto := fmt.Sprintf("El SRI %s la %s %s: %s. Pídele al agente que la corrija y la vuelva a emitir.",
+			map[string]string{EstDevuelta: "devolvió", EstNoAutorizada: "no autorizó"}[estado], NombreDoc(codDoc), num, strings.Join(partes, "; "))
 		if err := a.avisar(ctx, tx, emisorID, estado, texto, &id, nil); err != nil {
 			return err
 		}
-		return a.auditar(ctx, tx, emisorID, estado, "factura", id, ms)
+		return a.auditar(ctx, tx, emisorID, estado, entidad(codDoc), id, ms)
 	})
 	if err != nil {
 		return err
 	}
-	a.notificarEmisor(ctx, emisorID, "Factura "+num+" rechazada por el SRI", "La factura "+num+" quedó "+estado+". Revisa los mensajes en el dashboard o pídele al agente que la corrija.")
+	nombre := NombreDoc(codDoc)
+	a.notificarEmisor(ctx, emisorID, mayuscula(nombre)+" "+num+" rechazada por el SRI", "La "+nombre+" "+num+" quedó "+estado+". Revisa los mensajes en el dashboard o pídele al agente que la corrija.")
 	return nil
 }
 
@@ -348,7 +380,7 @@ func (a *App) EnviarCorreoFactura(ctx context.Context, emisorID, id int64, desti
 		return err
 	}
 	if f.Estado != EstAutorizada {
-		return fmt.Errorf("la factura está %s; solo se envían facturas autorizadas", f.Estado)
+		return fmt.Errorf("la %s está %s; solo se envían comprobantes autorizados", f.NombreDoc(), f.Estado)
 	}
 	if destino == "" {
 		destino = f.CompradorEmail
@@ -358,7 +390,7 @@ func (a *App) EnviarCorreoFactura(ctx context.Context, emisorID, id int64, desti
 		return err
 	}
 	if len(para) == 0 {
-		return errors.New("la factura no tiene correo de destino; indica uno")
+		return fmt.Errorf("la %s no tiene correo de destino; indica uno", f.NombreDoc())
 	}
 	em, err := a.emisorPorID(ctx, a.DB, emisorID)
 	if err != nil {
@@ -373,20 +405,24 @@ func (a *App) EnviarCorreoFactura(ctx context.Context, emisorID, id int64, desti
 	if nombre == "" {
 		nombre = em.RazonSocial
 	}
+	detalle := ""
+	if f.EsNotaCredito() {
+		detalle = fmt.Sprintf("<p>Modifica la factura %s. Motivo: %s</p>\n", f.DocModificado, html.EscapeString(f.Motivo))
+	}
 	cuerpo := fmt.Sprintf(`<p>Estimado(a) %s:</p>
-<p>Adjuntamos su factura electrónica <b>%s</b> por <b>USD %s</b>, emitida por %s.</p>
-<p>Número de autorización: %s</p>
+<p>Adjuntamos su %s electrónica <b>%s</b> por <b>USD %s</b>, emitida por %s.</p>
+%s<p>Número de autorización: %s</p>
 <p>Puede verificarla en el portal del SRI con la clave de acceso.</p>
 <p>Saludos,<br>%s</p>`,
-		html.EscapeString(f.Comprador.RazonSocial), f.Numero, f.ImporteTotal.StringFixed(2), html.EscapeString(em.RazonSocial),
-		html.EscapeString(*f.NumeroAutorizacion), html.EscapeString(nombre))
+		html.EscapeString(f.Comprador.RazonSocial), f.NombreDoc(), f.Numero, f.ImporteTotal.StringFixed(2), html.EscapeString(em.RazonSocial),
+		detalle, html.EscapeString(*f.NumeroAutorizacion), html.EscapeString(nombre))
 	if f.Ambiente == 1 {
 		cuerpo = "<p><b>PRUEBA SIN VALOR TRIBUTARIO</b> (ambiente de pruebas del SRI).</p>" + cuerpo
 	}
-	base := "factura-" + f.Numero
+	base := NombreArchivo(f)
 	errEnvio := a.Correo.Enviar(ctx, mail.Mensaje{
 		Para:   para,
-		Asunto: fmt.Sprintf("Factura %s de %s", f.Numero, nombre),
+		Asunto: fmt.Sprintf("%s %s de %s", mayuscula(f.NombreDoc()), f.Numero, nombre),
 		HTML:   cuerpo,
 		Adjuntos: []mail.Adjunto{
 			{Nombre: base + ".pdf", Tipo: "application/pdf", Datos: pdf},
@@ -400,7 +436,7 @@ func (a *App) EnviarCorreoFactura(ctx context.Context, emisorID, id int64, desti
 	if _, err := a.DB.Exec(ctx, `UPDATE facturas SET correo_enviado_en = now(), correo_error = '' WHERE id = $1`, id); err != nil {
 		return err
 	}
-	return a.auditar(ctx, a.DB, emisorID, "enviar_correo", "factura", id, map[string]any{"para": para})
+	return a.auditar(ctx, a.DB, emisorID, "enviar_correo", entidad(f.CodDoc), id, map[string]any{"para": para})
 }
 
 // MarcarAnulada registra que la factura se anuló en el portal del SRI (o que
@@ -417,9 +453,9 @@ func (a *App) MarcarAnulada(ctx context.Context, emisorID, id int64, motivo stri
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return fmt.Errorf("solo se marcan como anuladas facturas autorizadas, devueltas o no autorizadas")
+			return fmt.Errorf("solo se marcan como anulados comprobantes autorizados, devueltos o no autorizados")
 		}
-		return a.auditar(ctx, tx, emisorID, "anular", "factura", id, map[string]any{"motivo": motivo})
+		return a.auditar(ctx, tx, emisorID, "anular", "comprobante", id, map[string]any{"motivo": motivo})
 	})
 	if err != nil {
 		return nil, err
@@ -448,7 +484,7 @@ func (a *App) XMLAutorizado(ctx context.Context, emisorID, id int64) (string, *F
 		return "", nil, err
 	}
 	if f.XMLFirmado == nil {
-		return "", f, errors.New("la factura todavía no está firmada")
+		return "", f, fmt.Errorf("la %s todavía no está firmada", f.NombreDoc())
 	}
 	if f.Estado == EstAutorizada || (f.Estado == EstAnulada && f.NumeroAutorizacion != nil) {
 		return sri.XMLAutorizado(*f.XMLFirmado, *f.NumeroAutorizacion, f.FechaAutorizacion.In(a.Cfg.Zona), f.Ambiente), f, nil
@@ -466,17 +502,21 @@ func (a *App) rideDe(ctx context.Context, em *Emisor, f *Factura) ([]byte, error
 	e := a.datosSRIEmisor(em)
 	e.Ambiente = f.Ambiente
 	d := ride.Datos{
-		Emisor:            e,
-		Comprador:         f.Comprador,
-		Email:             f.CompradorEmail,
-		Numero:            f.Numero,
-		TotalSinImpuestos: f.Subtotal,
-		TotalDescuento:    f.TotalDescuento,
-		TotalIVA:          f.TotalIVA,
-		ImporteTotal:      f.ImporteTotal,
-		FormaPago:         f.FormaPago,
-		PlazoDias:         f.PlazoDias,
-		InfoAdicional:     f.InfoAdicional,
+		CodDoc:             f.CodDoc,
+		DocModificado:      f.DocModificado,
+		FechaDocModificado: f.FechaDocModificado,
+		Motivo:             f.Motivo,
+		Emisor:             e,
+		Comprador:          f.Comprador,
+		Email:              f.CompradorEmail,
+		Numero:             f.Numero,
+		TotalSinImpuestos:  f.Subtotal,
+		TotalDescuento:     f.TotalDescuento,
+		TotalIVA:           f.TotalIVA,
+		ImporteTotal:       f.ImporteTotal,
+		FormaPago:          f.FormaPago,
+		PlazoDias:          f.PlazoDias,
+		InfoAdicional:      f.InfoAdicional,
 	}
 	if d.Numero == "" {
 		d.Numero = pe.Establecimiento + "-" + pe.PuntoEmision + "-PENDIENTE"
@@ -556,4 +596,54 @@ func recortar(s string, n int) string {
 		return s
 	}
 	return string(r[:n])
+}
+
+// sustentoParaFirmar bloquea la factura que modifica la nota de crédito y
+// comprueba que siga autorizada y en el mismo ambiente.
+func (a *App) sustentoParaFirmar(ctx context.Context, tx pgx.Tx, nc *Factura, em *Emisor) (*Factura, error) {
+	if nc.DocModificadoID == nil {
+		return nil, fmt.Errorf("la nota de crédito %d no indica la factura que modifica", nc.ID)
+	}
+	fac, err := scanFactura(tx.QueryRow(ctx, `SELECT `+facturaCols+facturaFrom+` WHERE f.id = $1 FOR UPDATE OF f`, *nc.DocModificadoID))
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case fac.Estado != EstAutorizada:
+		return nil, fmt.Errorf("la factura %s está %s: la nota de crédito solo se emite sobre una factura autorizada", etiquetaNumero(fac), fac.Estado)
+	case fac.Ambiente != em.Ambiente:
+		return nil, fmt.Errorf("la factura %s es de otro ambiente que el emisor", fac.Numero)
+	case fac.FechaEmision == nil:
+		return nil, fmt.Errorf("la factura %s no tiene fecha de emisión", fac.Numero)
+	}
+	return fac, nil
+}
+
+// entidad es el nombre que va en la auditoría.
+func entidad(codDoc string) string {
+	if codDoc == sri.CodDocNotaCredito {
+		return "nota_credito"
+	}
+	return "factura"
+}
+
+// NombreArchivo es la base del nombre de los archivos del comprobante:
+// factura-001-001-000000001 o nota-credito-001-001-000000001.
+func NombreArchivo(f *Factura) string {
+	pre := "factura-"
+	if f.EsNotaCredito() {
+		pre = "nota-credito-"
+	}
+	if f.Numero == "" {
+		return pre + fmt.Sprintf("borrador-%d", f.ID)
+	}
+	return pre + f.Numero
+}
+
+func mayuscula(s string) string {
+	if s == "" {
+		return s
+	}
+	r := []rune(s)
+	return strings.ToUpper(string(r[0])) + string(r[1:])
 }

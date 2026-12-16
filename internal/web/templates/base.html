@@ -51,11 +51,11 @@
   <tbody>
   {{range .Lista}}
   <tr>
-    <td><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">{{if .Numero}}{{.Numero}}{{else}}Borrador #{{.ID}}{{end}}</a></td>
+    <td><a href="{{enlace $.Emisor (printf "/facturas/%d" .ID)}}">{{if .Numero}}{{.Numero}}{{else}}Borrador #{{.ID}}{{end}}</a>{{if eq .Tipo "nota de crédito"}} <span class="pill neutro" title="Nota de crédito">NC</span>{{end}}</td>
     <td>{{if .Fecha}}{{fecha .Fecha}}{{else}}<span class="tenue">{{fecha .CreadoEn}}</span>{{end}}</td>
     <td>{{.Cliente}}<span class="sub">{{.ClienteID}}</span>{{if .Problema}}<span class="sub mal-texto">{{.Problema}}</span>{{end}}</td>
     <td>{{with estado .Estado}}<span class="pill {{.Clase}}">{{.Texto}}</span>{{end}}</td>
-    <td class="num">{{dinero .ImporteTotal}}</td>
+    <td class="num">{{if eq .Tipo "nota de crédito"}}−{{end}}{{dinero .ImporteTotal}}</td>
   </tr>
   {{else}}
   <tr><td colspan="5" class="vacio">No hay facturas.</td></tr>

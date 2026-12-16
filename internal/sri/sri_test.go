@@ -242,3 +242,144 @@ func TestWebServices(t *testing.T) {
 		t.Fatalf("autorización %+v", ra)
 	}
 }
+
+func notaCreditoDePrueba(t *testing.T) *NotaCredito {
+	t.Helper()
+	f := facturaDePrueba(t)
+	fecha := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	clave, err := ClaveAcceso(fecha, CodDocNotaCredito, "1790011674001", 1, "001", "001", 1, "87654321")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &NotaCredito{
+		Emisor: f.Emisor, Comprador: f.Comprador, FechaEmision: fecha, Secuencial: 1, ClaveAcceso: clave,
+		NumDocModificado: "001-001-000000001", FechaDocSustento: f.FechaEmision, Motivo: "Devolución parcial del curso",
+		Detalles:      []Detalle{{CodigoPrincipal: "CUR-01", Descripcion: "Curso", Cantidad: d("1"), PrecioUnitario: d("40"), IVACodigoPorcentaje: "0"}},
+		InfoAdicional: []CampoAdicional{{"Email", "cliente@example.com"}},
+	}
+}
+
+func TestNotaCreditoXML(t *testing.T) {
+	n := notaCreditoDePrueba(t)
+	x, err := n.XML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Orden de infoNotaCredito según el esquema NotaCredito v1.1.0.
+	orden := []string{`<notaCredito id="comprobante" version="1.1.0">`, "<codDoc>04</codDoc>", "<infoNotaCredito>", "<fechaEmision>30/11/2026</fechaEmision>",
+		"<tipoIdentificacionComprador>04</tipoIdentificacionComprador>", "<razonSocialComprador>", "<identificacionComprador>",
+		"<obligadoContabilidad>NO</obligadoContabilidad>", "<codDocModificado>01</codDocModificado>",
+		"<numDocModificado>001-001-000000001</numDocModificado>", "<fechaEmisionDocSustento>23/11/2026</fechaEmisionDocSustento>",
+		"<totalSinImpuestos>40.00</totalSinImpuestos>", "<valorModificacion>40.00</valorModificacion>", "<moneda>DOLAR</moneda>",
+		"<totalConImpuestos><totalImpuesto><codigo>2</codigo><codigoPorcentaje>0</codigoPorcentaje><baseImponible>40.00</baseImponible><valor>0.00</valor></totalImpuesto></totalConImpuestos>",
+		"<motivo>Devolución parcial del curso</motivo>", "</infoNotaCredito>", "<detalle><codigoInterno>CUR-01</codigoInterno>",
+		`<campoAdicional nombre="Email">cliente@example.com</campoAdicional>`, "</notaCredito>"}
+	pos := 0
+	for _, o := range orden {
+		i := strings.Index(x[pos:], o)
+		if i < 0 {
+			t.Fatalf("falta o está fuera de orden %q en:\n%s", o, x)
+		}
+		pos += i + len(o)
+	}
+	if strings.Contains(x, "<pagos>") || strings.Contains(x, "<propina>") {
+		t.Fatal("la nota de crédito no lleva pagos ni propina")
+	}
+
+	malos := map[string]func(*NotaCredito){
+		"consumidor final": func(n *NotaCredito) { n.Comprador.TipoIdentificacion = IDConsumidorFinal },
+		"sin motivo":       func(n *NotaCredito) { n.Motivo = " " },
+		"número inválido":  func(n *NotaCredito) { n.NumDocModificado = "1-1-1" },
+		"sustento futuro":  func(n *NotaCredito) { n.FechaDocSustento = n.FechaEmision.AddDate(0, 0, 1) },
+	}
+	for nombre, dañar := range malos {
+		m := notaCreditoDePrueba(t)
+		dañar(m)
+		if _, err := m.XML(); err == nil {
+			t.Errorf("%s: debió fallar", nombre)
+		}
+	}
+}
+
+func TestNotaCreditoXSDYFirma(t *testing.T) {
+	n := notaCreditoDePrueba(t)
+	comp, err := n.XML()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := GenerarCertificadoPrueba("REPRESENTANTE DE PRUEBA", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firmado, err := cert.Firmar(comp, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	xmlPath := filepath.Join(dir, "nc.xml")
+	os.WriteFile(xmlPath, []byte(firmado), 0o600)
+
+	// El XSD oficial de la nota de crédito no viene en el repo; si lo copias a
+	// testdata/xsd/NotaCredito_V1.1.0.xsd (del sitio del SRI), se valida aquí.
+	xsd := "testdata/xsd/NotaCredito_V1.1.0.xsd"
+	if _, err := os.Stat(xsd); err == nil {
+		if _, err := exec.LookPath("xmllint"); err == nil {
+			if out, err := exec.Command("xmllint", "--noout", "--nonet", "--schema", xsd, xmlPath).CombinedOutput(); err != nil {
+				t.Fatalf("la nota de crédito no valida contra el XSD:\n%s", out)
+			}
+		}
+	}
+	if _, err := exec.LookPath("xmlsec1"); err != nil {
+		t.Skip("xmlsec1 no está instalado")
+	}
+	pemPath := filepath.Join(dir, "cert.pem")
+	os.WriteFile(pemPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Cert.Raw}), 0o600)
+	out, err := exec.Command("xmlsec1", "--verify",
+		"--id-attr:id", "notaCredito",
+		"--id-attr:Id", "http://uri.etsi.org/01903/v1.3.2#:SignedProperties",
+		"--id-attr:Id", "http://www.w3.org/2000/09/xmldsig#:KeyInfo",
+		"--lax-key-search", "--pubkey-cert-pem", pemPath,
+		"--enabled-reference-uris", "same-doc", xmlPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("xmlsec1 rechazó la firma de la nota de crédito:\n%s", out)
+	}
+}
+
+func TestConsultaRUC(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ruc := r.URL.Query().Get("ruc") + r.URL.Query().Get("numeroRuc")
+		switch {
+		case ruc != "1790890392001":
+			io.WriteString(w, `[]`)
+		case strings.HasSuffix(r.URL.Path, "obtenerPorNumerosRuc"):
+			io.WriteString(w, `[{"numeroRuc":"1790890392001","razonSocial":"GRYA CIA. LTDA.","estadoContribuyenteRuc":"ACTIVO","actividadEconomicaPrincipal":"VENTA","tipoContribuyente":"SOCIEDAD","regimen":"GENERAL","categoria":null,"obligadoLlevarContabilidad":"SI","agenteRetencion":"SI","contribuyenteEspecial":"NO"}]`)
+		case strings.HasSuffix(r.URL.Path, "consultarPorNumeroRuc"):
+			io.WriteString(w, `[{"nombreFantasiaComercial":"GRYA","tipoEstablecimiento":"OFI","direccionCompleta":"QUITO / SUCURSAL","estado":"CERRADO","numeroEstablecimiento":"002","matriz":"NO"},{"nombreFantasiaComercial":"GRYA CIA. LTDA.","tipoEstablecimiento":"MAT","direccionCompleta":"PICHINCHA / QUITO / HERNANDO SARMIENTO N39-77","estado":"ABIERTO","numeroEstablecimiento":"001","matriz":"SI"}]`)
+		}
+	}))
+	defer srv.Close()
+	c := NuevaConsultaRUC(srv.URL)
+	info, err := c.Consultar(context.Background(), "1790890392001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.RazonSocial != "GRYA CIA. LTDA." || !info.Activo() || !info.ObligadoContabilidad || !info.AgenteRetencion || info.ContribuyenteEspecial {
+		t.Fatalf("datos: %+v", info)
+	}
+	if m := info.Matriz(); m == nil || m.Numero != "001" || len(info.Establecimientos) != 2 {
+		t.Fatalf("matriz: %+v", info.Establecimientos)
+	}
+	if info.RegimenFacturador() != RegimenGeneral {
+		t.Fatalf("régimen %q", info.RegimenFacturador())
+	}
+	if _, err := c.Consultar(context.Background(), "1790011674001"); err != ErrRUCNoExiste {
+		t.Fatalf("RUC inexistente: %v", err)
+	}
+	if _, err := c.Consultar(context.Background(), "123"); err == nil {
+		t.Fatal("aceptó un RUC mal formado")
+	}
+	caido := NuevaConsultaRUC("http://127.0.0.1:1")
+	if _, err := caido.Consultar(context.Background(), "1790890392001"); err == nil || err == ErrRUCNoExiste {
+		t.Fatalf("servicio caído: %v", err)
+	}
+}

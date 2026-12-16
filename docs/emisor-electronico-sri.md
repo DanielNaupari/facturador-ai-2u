@@ -92,6 +92,8 @@ Custodiar la firma electrónica de otra empresa exige:
 - [ ] Definir establecimiento y punto de emisión.
 - [ ] Confirmar régimen, contabilidad y tarifa de IVA con el contador.
 
-## Estado del software (noviembre 2026)
+## Estado del software (diciembre 2026)
 
-Pasos 1 a 6 del orden sugerido implementados y probados contra un SRI simulado (ver el [README](../README.md)). Falta el paso 7, que depende de la firma `.p12` real y del ambiente de pruebas habilitado.
+- Pasos 1 a 7 del orden sugerido completos: facturas autorizadas en pruebas y la primera en producción (16 de diciembre de 2026).
+- Notas de crédito y consulta de RUC implementadas y probadas contra un SRI simulado.
+- Lo que falta integrar y cómo hacerlo: [integraciones-sri.md](integraciones-sri.md).

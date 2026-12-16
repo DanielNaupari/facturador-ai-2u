@@ -11,7 +11,7 @@
 {{end}}{{end}}
 
 <section class="kpis">
-  <div class="kpi"><span class="kpi-et">Facturado este mes</span><span class="kpi-val">{{dinero $r.FacturadoMes}}</span><span class="kpi-sub">sin contar borradores ni pendientes</span></div>
+  <div class="kpi"><span class="kpi-et">Facturado este mes</span><span class="kpi-val">{{dinero $r.FacturadoMes}}</span><span class="kpi-sub">{{if $r.CantNotasCreditoMes}}neto de {{dinero $r.NotasCreditoMes}} en notas de crédito{{else}}sin contar borradores ni pendientes{{end}}</span></div>
   <div class="kpi"><span class="kpi-et">IVA del mes</span><span class="kpi-val">{{dinero $r.IVAMes}}</span><span class="kpi-sub">a declarar</span></div>
   <div class="kpi"><span class="kpi-et">Facturas autorizadas</span><span class="kpi-val">{{$r.FacturasMes}}</span><span class="kpi-sub">este mes</span></div>
   <div class="kpi {{if gt .Datos.PorResolver 0}}kpi-atencion{{end}}"><span class="kpi-et">Por resolver</span><span class="kpi-val">{{.Datos.PorResolver}}</span><span class="kpi-sub">borradores, en el SRI o rechazadas</span></div>

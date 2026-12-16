@@ -163,6 +163,14 @@ func Preparar(t testing.TB) *Entorno {
 	app.Correo = correo
 	app.PausaAutorizacion = 10 * time.Millisecond
 	app.Ahora = func() time.Time { return hoy }
+	// Catastro falso: nada sale a internet en las pruebas.
+	app.ConsultaRUC = func(_ context.Context, ruc string) (*sri.InfoRUC, error) {
+		if info, ok := CatastroFalso[ruc]; ok {
+			c := info
+			return &c, nil
+		}
+		return nil, sri.ErrRUCNoExiste
+	}
 
 	em, err := app.ConfigurarEmisor(ctx, core.EmisorInput{
 		RUC: "1790011674001", RazonSocial: Ptr("AI-2U S.A.S."), NombreComercial: Ptr("AI-2U"),
@@ -177,3 +185,15 @@ func Preparar(t testing.TB) *Entorno {
 
 func Ptr[T any](v T) *T      { return &v }
 func F64(v float64) *float64 { return &v }
+
+// CatastroFalso son los RUC que conoce la consulta de RUC en las pruebas.
+var CatastroFalso = map[string]sri.InfoRUC{
+	"1790890392001": {
+		RUC: "1790890392001", RazonSocial: "GRYA CIA. LTDA.", Estado: "ACTIVO", TipoContribuyente: "SOCIEDAD", Regimen: "GENERAL",
+		ObligadoContabilidad: true, AgenteRetencion: true,
+		Establecimientos: []sri.Establecimiento{
+			{Numero: "001", Direccion: "PICHINCHA / QUITO / IÑAQUITO / HERNANDO SARMIENTO N39-77 Y HUGO MONCAYO", Estado: "ABIERTO", Matriz: true},
+		},
+	},
+	"1710034065001": {RUC: "1710034065001", RazonSocial: "JUAN PEREZ", Estado: "SUSPENDIDO", Regimen: "RIMPE", Categoria: "EMPRENDEDOR"},
+}

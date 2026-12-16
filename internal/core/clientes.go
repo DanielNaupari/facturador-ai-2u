@@ -30,7 +30,7 @@ type Cliente struct {
 type ClienteInput struct {
 	Identificacion     string  `json:"identificacion" jsonschema:"RUC, cédula o pasaporte del cliente"`
 	TipoIdentificacion string  `json:"tipo_identificacion,omitempty" jsonschema:"04 RUC, 05 cédula, 06 pasaporte, 08 exterior; se deduce si no se indica"`
-	RazonSocial        *string `json:"razon_social,omitempty" jsonschema:"razón social o nombres completos; obligatorio al crear"`
+	RazonSocial        *string `json:"razon_social,omitempty" jsonschema:"razón social o nombres completos; obligatorio al crear, salvo con RUC: si no se envía se toma del SRI"`
 	Email              *string `json:"email,omitempty" jsonschema:"correo(s) donde enviar las facturas, separados por coma"`
 	Telefono           *string `json:"telefono,omitempty"`
 	Direccion          *string `json:"direccion,omitempty"`
@@ -64,6 +64,15 @@ func (a *App) GuardarCliente(ctx context.Context, emisorID int64, in ClienteInpu
 	advertencia, err = sri.ValidarIdentificacion(in.TipoIdentificacion, in.Identificacion)
 	if err != nil {
 		return nil, false, "", err
+	}
+	var existe bool
+	if err := a.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM clientes WHERE emisor_id = $1 AND identificacion = $2)`, emisorID, in.Identificacion).Scan(&existe); err != nil {
+		return nil, false, "", err
+	}
+	if adv, err := a.completarConSRI(ctx, &in, !existe); err != nil {
+		return nil, false, "", err
+	} else if adv != "" {
+		advertencia = strings.TrimSpace(advertencia + " " + adv)
 	}
 	if in.Email != nil {
 		ds, err := mail.ParseDestinatarios(*in.Email)
@@ -207,7 +216,9 @@ type ClienteTotales struct {
 // ClientesConTotales lista clientes con lo facturado (autorizado) en el ambiente actual.
 func (a *App) ClientesConTotales(ctx context.Context, emisorID int64, q string) ([]ClienteTotales, error) {
 	rows, err := a.DB.Query(ctx, `SELECT c.id, c.tipo_identificacion, c.identificacion, c.razon_social, c.email, c.telefono,
-		c.direccion, c.notas, c.creado_en, count(f.id), COALESCE(sum(f.importe_total), 0), max(f.fecha_emision)
+		c.direccion, c.notas, c.creado_en, count(f.id) FILTER (WHERE f.cod_doc = '01'),
+		COALESCE(sum(CASE WHEN f.cod_doc = '04' THEN -f.importe_total ELSE f.importe_total END), 0),
+		max(f.fecha_emision) FILTER (WHERE f.cod_doc = '01')
 		FROM clientes c
 		JOIN emisores e ON e.id = c.emisor_id
 		LEFT JOIN facturas f ON f.cliente_id = c.id AND f.estado = 'autorizada' AND f.ambiente = e.ambiente
@@ -222,4 +233,57 @@ func (a *App) ClientesConTotales(ctx context.Context, emisorID int64, q string) 
 		return c, r.Scan(&c.ID, &c.TipoIdentificacion, &c.Identificacion, &c.RazonSocial, &c.Email, &c.Telefono,
 			&c.Direccion, &c.Notas, &c.CreadoEn, &c.Facturas, &c.Facturado, &c.Ultima)
 	})
+}
+
+// completarConSRI consulta el RUC en el SRI al crear un cliente o al cambiar
+// su razón social. Si falta la razón social la toma del SRI (y la dirección de
+// la matriz si tampoco viene). Devuelve advertencias si los datos no
+// coinciden o el RUC no está activo. Solo falla si hace falta la razón social
+// y el SRI no la pudo dar.
+func (a *App) completarConSRI(ctx context.Context, in *ClienteInput, nuevo bool) (string, error) {
+	if in.TipoIdentificacion != sri.IDRUC || a.ConsultaRUC == nil {
+		return "", nil
+	}
+	faltaNombre := nuevo && (in.RazonSocial == nil || sri.Limpiar(*in.RazonSocial) == "")
+	if !nuevo && in.RazonSocial == nil {
+		return "", nil
+	}
+	info, err := a.ConsultaRUC(ctx, in.Identificacion)
+	switch {
+	case errors.Is(err, sri.ErrRUCNoExiste):
+		if faltaNombre {
+			return "", fmt.Errorf("el SRI no tiene registrado el RUC %s: revisa el número", in.Identificacion)
+		}
+		return "El SRI no tiene registrado ese RUC: revisa el número.", nil
+	case err != nil:
+		a.Log.Warn("consulta de RUC", "error", err)
+		if faltaNombre {
+			return "", fmt.Errorf("no pude consultar el RUC en el SRI (%v); indica razon_social", err)
+		}
+		return "", nil
+	}
+	var avisos []string
+	if faltaNombre {
+		in.RazonSocial = ptr(info.RazonSocial)
+		if in.Direccion == nil {
+			if m := info.Matriz(); m != nil && m.Direccion != "" {
+				in.Direccion = ptr(m.Direccion)
+			}
+		}
+		avisos = append(avisos, "Razón social y dirección tomadas del SRI.")
+	} else if !strings.EqualFold(sri.Limpiar(*in.RazonSocial), sri.Limpiar(info.RazonSocial)) {
+		avisos = append(avisos, fmt.Sprintf("En el SRI la razón social de este RUC es %q.", info.RazonSocial))
+	}
+	if !info.Activo() {
+		avisos = append(avisos, fmt.Sprintf("El RUC está %s en el SRI.", info.Estado))
+	}
+	return strings.Join(avisos, " "), nil
+}
+
+// ConsultarRUC devuelve los datos públicos de un RUC en el SRI.
+func (a *App) ConsultarRUC(ctx context.Context, ruc string) (*sri.InfoRUC, error) {
+	if a.ConsultaRUC == nil {
+		return nil, errors.New("la consulta de RUC está desactivada")
+	}
+	return a.ConsultaRUC(ctx, strings.TrimSpace(ruc))
 }
