@@ -150,7 +150,19 @@ El SRI no certifica software: valida cada comprobante al recibirlo. Estos son lo
 ### 1. Trámites (una sola vez)
 
 1. **Firma electrónica `.p12`** del representante legal, como miembro de empresa, en **archivo** (no token). Entidades acreditadas: Security Data, Uanataca, ANF, Banco Central, entre otras. Guarda la contraseña y la fecha de vencimiento.
-2. **SRI en línea** (srienlinea.sri.gob.ec) con el usuario del RUC de la empresa → *Facturación electrónica → Pruebas → Autorización → Solicitud de emisión → Siguiente* (acepta el acuerdo de uso de medios electrónicos si lo pide) para **solicitar el ambiente de pruebas**. Si ya lo tienes, el SRI responde «Ya tiene una solicitud de autorización aprobada en ambiente de pruebas». Para producción el camino es el mismo, bajo *Producción*.
+2. **SRI en línea** (srienlinea.sri.gob.ec) con el usuario del RUC de la empresa → *Facturación electrónica → Producción → Autorización → Solicitud de emisión → Siguiente* (acepta el acuerdo de uso de medios electrónicos si lo pide) para **solicitar el ambiente de producción**. Si ya lo tienes (por ejemplo, porque ya facturas con otro sistema), el SRI responde «Ya tiene una solicitud de autorización aprobada en ambiente de producción». La autorización es del RUC, no del programa: cada empresa la solicita con su propio usuario.
+
+   Paso a paso, tal como se ve en el portal:
+
+   1. Inicia sesión en srienlinea.sri.gob.ec con el RUC que va a facturar. Arriba a la derecha aparecen el RUC y el nombre: confirma que es el correcto.
+   2. Menú de la izquierda → **FACTURACIÓN ELECTRÓNICA** → **Producción** → **Autorización**.
+   3. Si en lugar de eso aparece la pantalla **«Cambiar clave»**, el SRI te obliga a actualizar una clave antigua antes de seguir: escribe la clave actual y una nueva (mínimo 10 caracteres, con mayúscula, minúscula, número y carácter especial), pulsa **Guardar** y vuelve al punto 2.
+   4. En *Solicitud de autorizaciones*, clic en **Solicitud de emisión** → **Siguiente**. Si pide aceptar el acuerdo de uso de medios electrónicos, léelo y acéptalo.
+   5. Lee la respuesta en la misma pantalla:
+      - «Ya tiene una solicitud de autorización aprobada en ambiente de producción»: ya estás habilitado. Aunque aparezca bajo «no pudo ser procesada», no es un error.
+      - Se genera una solicitud nueva: descárgala (*Descargar solicitud*) y espera a que la aprueben antes de emitir.
+
+   **El ambiente de pruebas no es indispensable:** puedes ir directo a producción y emitir tu primera factura real. Si prefieres ensayar antes sin valor tributario, solicita *Pruebas* por el mismo camino y sigue el paso 4.
 3. Define **establecimiento y punto de emisión** (por omisión `001-001`). Si ya emites con otro sistema, usa otro punto de emisión: los secuenciales no se comparten.
 4. Confirma con el contador: régimen (general o RIMPE), obligado a llevar contabilidad, contribuyente especial o agente de retención, y la tarifa de IVA de cada servicio.
 
@@ -175,20 +187,23 @@ Comprueba que abre bien y cuál archivo tomó:
 
 En el chat: «Configura la firma del emisor como ai2u». El nombre (`ai2u`) es lo único que se guarda en la base; el archivo y la clave solo viven en `.env` (o, más adelante, en un gestor de secretos).
 
-### 3. Probar en el ambiente de pruebas (`celcer.sri.gob.ec`)
+### 3. Primera factura en producción (`cel.sri.gob.ec`)
+
+1. En el chat: «Pasa el emisor a producción» (`ambiente = 2`). El emisor se crea en pruebas por omisión, así que este paso es necesario antes de la primera factura real.
+2. Emite una primera factura real de monto pequeño (por ejemplo a ti mismo, con tu cédula) y verifícala en el portal del SRI con la clave de acceso.
+3. El agente te dirá si quedó **autorizada**, **devuelta** (error de estructura o datos: explica el mensaje y la corrige) o **en proceso** (se reintenta sola).
+4. Configura el correo saliente (`SMTP_*` en `.env`) para que cada factura autorizada llegue sola al cliente con el PDF y el XML.
+
+### 4. Opcional: ensayar antes en el ambiente de pruebas (`celcer.sri.gob.ec`)
+
+Solo si quieres probar sin valor tributario antes del paso 3. Requiere haber solicitado *Pruebas* en SRI en línea.
 
 1. Emisor con `ambiente = 1` (es el valor por omisión).
 2. Pide una factura pequeña a un cliente real o a consumidor final y emítela.
 3. El agente te dirá si quedó **autorizada**, **devuelta** (error de estructura o datos: explica el mensaje y la corrige) o **en proceso** (se reintenta sola).
 4. Revisa el RIDE desde el dashboard. Las facturas de pruebas llevan la marca «PRUEBAS SIN VALOR».
 5. Repite con casos distintos: cliente con RUC, con cédula, consumidor final, IVA 0 %, descuento y crédito con plazo.
-
-### 4. Pasar a producción (`cel.sri.gob.ec`)
-
-1. En SRI en línea, solicita el **ambiente de producción**.
-2. En el chat: «Pasa el emisor a producción» (`ambiente = 2`). La numeración de producción empieza en 1, aparte de la de pruebas.
-3. Emite una primera factura real de monto pequeño y verifícala en el portal del SRI con la clave de acceso.
-4. Configura el correo saliente (`SMTP_*` en `.env`) para que cada factura autorizada llegue sola al cliente con el PDF y el XML.
+6. Cuando termines, solicita *Producción* en SRI en línea y vuelve al paso 3. La numeración de producción empieza en 1, aparte de la de pruebas.
 
 Una factura autorizada ya no se puede editar (lo impide la base de datos). Si hay que corregirla, se anula en SRI en línea y se registra con «marca la factura … como anulada».
 
