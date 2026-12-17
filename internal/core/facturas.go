@@ -45,8 +45,10 @@ type Linea struct {
 }
 
 type Factura struct {
-	ID              int64  `json:"id"`
-	CodDoc          string `json:"cod_doc"`
+	ID     int64  `json:"id"`
+	CodDoc string `json:"cod_doc"`
+	// Origen: "facturador" o "importada" (hecha con otro sistema).
+	Origen          string `json:"origen"`
 	DocModificadoID *int64 `json:"doc_modificado_id,omitempty"`
 	Motivo          string `json:"motivo,omitempty"`
 	// Solo en notas de crédito: número y fecha de la factura que modifican.
@@ -130,7 +132,7 @@ func NombreDoc(codDoc string) string {
 	return "factura"
 }
 
-const facturaCols = `f.id, f.cod_doc, f.doc_modificado_id, f.motivo, f.emisor_id, f.punto_emision_id, f.cliente_id, f.ambiente, f.estado, p.establecimiento, p.punto_emision,
+const facturaCols = `f.id, f.cod_doc, f.origen, f.doc_modificado_id, f.motivo, f.emisor_id, f.punto_emision_id, f.cliente_id, f.ambiente, f.estado, p.establecimiento, p.punto_emision,
 	f.secuencial, f.clave_acceso, f.fecha_emision, f.comprador_tipo_id, f.comprador_identificacion, f.comprador_razon_social,
 	f.comprador_direccion, f.comprador_email, f.forma_pago, f.plazo_dias, f.subtotal, f.total_descuento, f.total_iva,
 	f.importe_total, f.info_adicional, f.observaciones, f.xml_firmado, f.firma_serial, f.numero_autorizacion,
@@ -141,7 +143,7 @@ const facturaFrom = ` FROM facturas f JOIN puntos_emision p ON p.id = f.punto_em
 
 func scanFactura(r pgx.Row) (*Factura, error) {
 	var f Factura
-	err := r.Scan(&f.ID, &f.CodDoc, &f.DocModificadoID, &f.Motivo, &f.EmisorID, &f.PuntoEmisionID, &f.ClienteID, &f.Ambiente, &f.Estado, &f.Estab, &f.PtoEmi,
+	err := r.Scan(&f.ID, &f.CodDoc, &f.Origen, &f.DocModificadoID, &f.Motivo, &f.EmisorID, &f.PuntoEmisionID, &f.ClienteID, &f.Ambiente, &f.Estado, &f.Estab, &f.PtoEmi,
 		&f.Secuencial, &f.ClaveAcceso, &f.FechaEmision, &f.Comprador.TipoIdentificacion, &f.Comprador.Identificacion,
 		&f.Comprador.RazonSocial, &f.Comprador.Direccion, &f.CompradorEmail, &f.FormaPago, &f.PlazoDias, &f.Subtotal,
 		&f.TotalDescuento, &f.TotalIVA, &f.ImporteTotal, &f.InfoAdicional, &f.Observaciones, &f.XMLFirmado, &f.FirmaSerial,

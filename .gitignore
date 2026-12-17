@@ -22,3 +22,6 @@ node_modules/
 
 # Binarios
 bin/
+
+# Archivo tributario local (facturas, declaraciones, retenciones): nunca al repo
+/archivo/

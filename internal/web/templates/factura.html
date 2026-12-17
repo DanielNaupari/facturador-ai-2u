@@ -12,6 +12,9 @@
   </div>
 </div>
 
+{{if eq $f.Origen "importada"}}
+<div class="alerta info"><strong>Importada.</strong> Se emitió con otro sistema y se guardó aquí para tener el historial completo.{{if not $f.XMLFirmado}} No tiene el XML: el original está en SRI en línea.{{end}}</div>
+{{end}}
 {{if $f.MensajesSRI}}
 <div class="alerta {{if eq $f.Estado "autorizada"}}info{{else if or (eq $f.Estado "devuelta") (eq $f.Estado "no_autorizada")}}mal{{else}}espera{{end}}">
   <strong>Mensajes del SRI</strong>

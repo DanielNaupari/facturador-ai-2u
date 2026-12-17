@@ -18,6 +18,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"encoding/json"
+
 	"facturador/internal/config"
 	"facturador/internal/core"
 	"facturador/internal/db"
@@ -39,6 +41,7 @@ Comandos:
   firma-prueba   Genera un .p12 autofirmado para probar la firma en local.
   firma-info     Muestra los datos de la firma configurada para un emisor.
   verificar      Revisa paso a paso qué falta para emitir (base, firma, emisor, SRI).
+  importar       Guarda facturas hechas con otro sistema: --archivo facturas.json [--emisor RUC].
 
 Opciones comunes:
   --env RUTA     Archivo .env a cargar (por omisión ./.env o $FACTURADOR_ENV).
@@ -68,6 +71,8 @@ func main() {
 		err = cmdFirmaPrueba(args)
 	case "firma-info":
 		err = cmdFirmaInfo(ctx, log, args)
+	case "importar":
+		err = cmdImportar(ctx, log, args)
 	case "verificar":
 		if err = cmdVerificar(ctx, log, args); errors.Is(err, errVerificar) {
 			os.Exit(1)
@@ -231,6 +236,56 @@ func cmdFirmaInfo(ctx context.Context, log *slog.Logger, args []string) error {
 		origen, i.Titular, i.Emisor, i.Serial, i.ValidoDesde.Format("2006-01-02"), i.ValidoHasta.Format("2006-01-02"), i.DiasRestantes)
 	if err := c.Vigente(time.Now()); err != nil {
 		fmt.Println("ATENCIÓN:", err)
+	}
+	return nil
+}
+
+func cmdImportar(ctx context.Context, log *slog.Logger, args []string) error {
+	fs := flag.NewFlagSet("importar", flag.ExitOnError)
+	env := fs.String("env", "", "archivo .env")
+	archivo := fs.String("archivo", "", "JSON con la lista de facturas a importar (ver docs/importar-facturas.md)")
+	ruc := fs.String("emisor", "", "RUC del emisor; solo si hay más de uno")
+	fs.Parse(args) //nolint:errcheck
+	if *archivo == "" {
+		return errors.New("indica --archivo")
+	}
+	raw, err := os.ReadFile(*archivo)
+	if err != nil {
+		return err
+	}
+	var lista []core.ImportarInput
+	if err := json.Unmarshal(raw, &lista); err != nil {
+		return fmt.Errorf("%s no es una lista JSON de facturas: %w", *archivo, err)
+	}
+	app, cerrar, err := iniciar(ctx, log, *env)
+	if err != nil {
+		return err
+	}
+	defer cerrar()
+	ctx = core.ConActor(ctx, "importacion")
+	em, err := app.ResolverEmisor(ctx, *ruc)
+	if err != nil {
+		return err
+	}
+	var fallas int
+	for _, in := range lista {
+		f, creada, err := app.ImportarFactura(ctx, em, in)
+		switch {
+		case err != nil:
+			fallas++
+			fmt.Printf("✗ %s: %v\n", in.Numero, err)
+		case !creada:
+			fmt.Printf("= %s ya estaba (id %d)\n", f.Numero, f.ID)
+		default:
+			xml := "sin XML"
+			if f.XMLFirmado != nil {
+				xml = "con XML"
+			}
+			fmt.Printf("✓ %s %s · %s · total %s · %s\n", f.Numero, f.Estado, f.Comprador.RazonSocial, f.ImporteTotal.StringFixed(2), xml)
+		}
+	}
+	if fallas > 0 {
+		return fmt.Errorf("%d de %d facturas no se importaron", fallas, len(lista))
 	}
 	return nil
 }

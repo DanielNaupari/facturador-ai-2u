@@ -48,7 +48,7 @@ Desarrollado por **[AI-2U](https://ai-2u.com)**.
 - Requisitos tributarios y orden de trabajo: [docs/emisor-electronico-sri.md](docs/emisor-electronico-sri.md)
 - Servicios del SRI integrados, los que se pueden sumar y cómo hacerlo: [docs/integraciones-sri.md](docs/integraciones-sri.md)
 
-> Nunca subir al repo certificados `.p12`, contraseñas ni archivos `.env`.
+> Nunca subir al repo certificados `.p12`, contraseñas ni archivos `.env`. Los documentos tributarios (facturas, declaraciones, retenciones) van en `archivo/`, que git ignora.
 
 ## Cómo está hecho
 
@@ -62,6 +62,7 @@ Un solo binario en Go con Postgres:
 | `facturador firma-prueba` | Crea un `.p12` autofirmado para probar en local. |
 | `facturador firma-info --ref X` | Muestra titular, serial y vigencia de una firma. |
 | `facturador verificar` | Revisa paso a paso qué falta para emitir: `.env`, base, firma, empresa, conexión con el SRI y primera factura. |
+| `facturador importar --archivo X.json` | Guarda facturas hechas antes con otro sistema (historial y totales completos). Ver [docs/importar-facturas.md](docs/importar-facturas.md). |
 
 El **worker** corre cada 30 s: ejecuta los recordatorios del día, reintenta las facturas que el SRI no recibió o no ha autorizado y reenvía correos pendientes. Puede correr en los dos procesos a la vez sin duplicar nada.
 

@@ -262,6 +262,7 @@ type vistaLinea struct {
 type vistaFactura struct {
 	ID                 int64                `json:"id"`
 	Tipo               string               `json:"tipo"`
+	Importada          bool                 `json:"importada,omitempty"`
 	Modifica           string               `json:"modifica_factura,omitempty"`
 	Motivo             string               `json:"motivo,omitempty"`
 	Numero             string               `json:"numero,omitempty"`
@@ -291,7 +292,7 @@ type vistaFactura struct {
 
 func (s *Servidor) vista(f *core.Factura) vistaFactura {
 	v := vistaFactura{
-		ID: f.ID, Tipo: f.NombreDoc(), Motivo: f.Motivo, Numero: f.Numero, Estado: f.Estado, Cliente: f.Comprador.RazonSocial, Identificacion: f.Comprador.Identificacion,
+		ID: f.ID, Tipo: f.NombreDoc(), Importada: f.Origen == core.OrigenImportada, Motivo: f.Motivo, Numero: f.Numero, Estado: f.Estado, Cliente: f.Comprador.RazonSocial, Identificacion: f.Comprador.Identificacion,
 		Email: f.CompradorEmail, FormaPago: f.FormaPago + " " + sri.FormasPago[f.FormaPago],
 		Subtotal: f.Subtotal.StringFixed(2), IVA: f.TotalIVA.StringFixed(2), Total: f.ImporteTotal.StringFixed(2),
 		InfoAdicional: f.InfoAdicional,

@@ -345,7 +345,7 @@ func (a *App) ProcesarCorreos(ctx context.Context) error {
 		return nil
 	}
 	rows, err := a.DB.Query(ctx, `SELECT id, emisor_id FROM facturas
-		WHERE estado = 'autorizada' AND correo_enviado_en IS NULL AND comprador_email <> '' AND correo_intentos < 5
+		WHERE estado = 'autorizada' AND origen = 'facturador' AND correo_enviado_en IS NULL AND comprador_email <> '' AND correo_intentos < 5
 		  AND actualizado_en < now() - (correo_intentos * interval '10 minutes')
 		ORDER BY id LIMIT 10`)
 	if err != nil {
@@ -484,6 +484,9 @@ func (a *App) XMLAutorizado(ctx context.Context, emisorID, id int64) (string, *F
 		return "", nil, err
 	}
 	if f.XMLFirmado == nil {
+		if f.Origen == OrigenImportada {
+			return "", f, fmt.Errorf("la %s %s se importó sin su XML; descárgalo de SRI en línea si lo necesitas", f.NombreDoc(), f.Numero)
+		}
 		return "", f, fmt.Errorf("la %s todavía no está firmada", f.NombreDoc())
 	}
 	if f.Estado == EstAutorizada || (f.Estado == EstAnulada && f.NumeroAutorizacion != nil) {
