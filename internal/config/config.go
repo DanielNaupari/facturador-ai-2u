@@ -23,10 +23,12 @@ type Config struct {
 	// Nombre con el que queda registrado en la auditoría quien usa el MCP.
 	Usuario string
 
-	HTTPAddr         string
-	PublicURL        string
-	DashboardUsuario string
-	DashboardClave   string
+	HTTPAddr string
+	// Dirección en la que Docker publica el dashboard; vacía fuera de Docker.
+	HTTPAddrPublicada string
+	PublicURL         string
+	DashboardUsuario  string
+	DashboardClave    string
 
 	SMTPHost      string
 	SMTPPort      int
@@ -89,6 +91,7 @@ func Cargar(envFile string) (*Config, error) {
 		EmisorPredeterminado: os.Getenv("FACTURADOR_EMISOR"),
 		Usuario:              get("FACTURADOR_USUARIO", "agente"),
 		HTTPAddr:             addr,
+		HTTPAddrPublicada:    os.Getenv("HTTP_ADDR_PUBLICADA"),
 		PublicURL:            get("PUBLIC_URL", "http://"+addr),
 		DashboardUsuario:     get("DASHBOARD_USUARIO", "admin"),
 		DashboardClave:       os.Getenv("DASHBOARD_CLAVE"),

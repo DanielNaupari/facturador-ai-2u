@@ -10,6 +10,9 @@
 
 # Comprobantes generados
 out/
+
+# Respaldos de la base (datos de clientes y facturas)
+/respaldos/
 *.xml.signed
 
 # Sistema y herramientas

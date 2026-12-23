@@ -174,7 +174,7 @@ func cmdVerificar(ctx context.Context, log *slog.Logger, args []string) error {
 
 	fmt.Println()
 	if r.fallo {
-		fmt.Println("Hay pasos pendientes (✗). Resuélvelos en orden y vuelve a correr: ./bin/facturador verificar")
+		fmt.Println("Hay pasos pendientes (✗). Resuélvelos en orden y vuelve a correr: make verificar (en Windows: .\\make verificar)")
 		return errVerificar
 	}
 	fmt.Println("Todo listo.")

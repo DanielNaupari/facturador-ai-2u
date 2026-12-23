@@ -13,9 +13,10 @@ Guías a la persona por la puesta en marcha, un paso a la vez. La fuente de verd
 - **Nada de secretos al repo:** `.env`, `secrets/` y los `.p12` están en `.gitignore`. Si vas a hacer un commit, confirma con `git status` que no aparecen.
 - **No inventes datos tributarios.** RUC, razón social, dirección, régimen y obligado a llevar contabilidad los da la persona (o salen de su RUC). Si falta uno, pregúntalo.
 - **No emitas sin confirmación.** Muestra el borrador y espera un «sí» explícito antes de `emitir_factura`.
-- **Cada borrador va con su enlace.** Cuando `crear_factura` o `editar_factura` dejen una factura en borrador, además del resumen (cliente, líneas, subtotal, IVA y total) da el enlace `dashboard` que devuelve la herramienta (`<PUBLIC_URL>/facturas/<id>`) y el del PDF (`ride_pdf`) para que la persona la vea antes de confirmar. Antes de darlo, comprueba que el dashboard esté corriendo (`curl -s -o /dev/null -w '%{http_code}' <enlace>`); si no responde, arráncalo en segundo plano con `./bin/facturador serve` (ver el paso 7 si el puerto está ocupado).
+- **Cada borrador va con su enlace.** Cuando `crear_factura` o `editar_factura` dejen una factura en borrador, además del resumen (cliente, líneas, subtotal, IVA y total) da el enlace `dashboard` que devuelve la herramienta (`<PUBLIC_URL>/facturas/<id>`) y el del PDF (`ride_pdf`) para que la persona la vea antes de confirmar. Antes de darlo, comprueba que el dashboard esté corriendo (`curl -s -o /dev/null -w '%{http_code}' <enlace>`); si no responde, levántalo con `make arriba` (ver el paso 7 si el puerto está ocupado).
 - **Los trámites del SRI los hace la persona** en srienlinea.sri.gob.ec. Tú le dices qué hacer y esperas a que confirme.
 - Explica en español, en frases cortas, sin jerga.
+- **En Windows** cambia los comandos de esta guía: `make X` → `.\make X` (viene en el repo, no hay que instalar `make`) y `./bin/facturador` → `.\bin\facturador.exe`. Para ver quién usa un puerto: `Get-NetTCPConnection -LocalPort 8080 -State Listen`. No hacen falta los `chmod`. Dale a la persona los comandos de su sistema, no los dos.
 
 ## 0. Ver dónde va
 
@@ -34,14 +35,12 @@ go version          # 1.26 o superior
 docker --version    # Docker Desktop corriendo
 ```
 
-Si falta algo, di cómo instalarlo (en macOS: `brew install go`, Docker Desktop desde docker.com) y espera. `xmlsec1` (`brew install libxmlsec1`) solo hace falta para correr las pruebas.
+Si falta algo, di cómo instalarlo (en macOS: `brew install go`, Docker Desktop desde docker.com; en Windows: `winget install GoLang.Go` y `winget install Docker.DockerDesktop`) y espera. `xmlsec1` (`brew install libxmlsec1`) solo hace falta para correr las pruebas.
 
 ## 2. Base de datos y `.env`
 
 ```bash
-[ -f .env ] || cp .env.example .env
-make db       # Postgres en localhost:5434 (docker compose)
-make build
+make arriba   # crea .env si falta, compila y levanta Postgres (localhost:5434), dashboard y respaldos diarios
 ```
 
 Los valores de `.env.example` sirven tal cual para local. No hace falta tocar `DATABASE_URL`.
@@ -116,9 +115,9 @@ En producción es una factura real con valor tributario: que sea de monto peque�
 2. Crea un producto o usa una línea libre: «Servicio de prueba», 1 dólar.
 3. `crear_factura` → muestra el borrador → con el «sí» explícito, `emitir_factura` con `confirmado: true`.
 
-   Si le das el enlace del dashboard para ver el borrador, antes comprueba que esté corriendo (`./bin/facturador serve`, en segundo plano) y que el puerto sea suyo: `lsof -nP -iTCP:8080 -sTCP:LISTEN`. Es común que otro proyecto (por ejemplo un contenedor de Docker) ya use el 8080, y entonces la persona ve otra aplicación en esa URL. En ese caso no detengas lo ajeno: cambia `HTTP_ADDR` y `PUBLIC_URL` en `.env` a un puerto libre (por ejemplo 8081) y arranca `serve` de nuevo. Los enlaces que devuelven las herramientas MCP siguen con el puerto viejo hasta reiniciar Claude Code.
+   Si le das el enlace del dashboard para ver el borrador, antes comprueba que esté corriendo (`make arriba`) y que el puerto sea suyo: `lsof -nP -iTCP:8080 -sTCP:LISTEN`. Es común que otro proyecto (por ejemplo un contenedor de Docker) ya use el 8080, y entonces la persona ve otra aplicación en esa URL. En ese caso no detengas lo ajeno: cambia `HTTP_ADDR` y `PUBLIC_URL` en `.env` a un puerto libre (por ejemplo 8081) y corre `make arriba` de nuevo. Los enlaces que devuelven las herramientas MCP siguen con el puerto viejo hasta reiniciar Claude Code.
 4. Lee el resultado:
-   - **autorizada:** listo. En producción, que la verifique en el portal del SRI con la clave de acceso. El RIDE se ve en el dashboard (`./bin/facturador serve` → la URL de `PUBLIC_URL`, por omisión http://localhost:8080) y se descarga con `descargar_ride`.
+   - **autorizada:** listo. En producción, que la verifique en el portal del SRI con la clave de acceso. El RIDE se ve en el dashboard (`make arriba` → la URL de `PUBLIC_URL`, por omisión http://localhost:8080) y se descarga con `descargar_ride`.
    - **devuelta / no autorizada:** muestra el mensaje del SRI tal cual. Causas comunes: ambiente (pruebas o producción) no habilitado para el RUC, firma que no corresponde al representante legal, datos del emisor distintos a los del RUC. Si el mensaje apunta a un error del software (estructura del XML, firma inválida con una firma correcta), revisa `internal/sri` antes de reintentar.
    - **en proceso:** el worker reintenta solo; consulta con `consultar_factura` y `actualizar_sri: true`.
 5. En pruebas, recomienda repetir con casos distintos: cliente con RUC, IVA 0 %, descuento, crédito con plazo.

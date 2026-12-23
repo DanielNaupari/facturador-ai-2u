@@ -1,0 +1,6 @@
+# Solo entra lo necesario para compilar: nada de .env, firmas ni documentos.
+*
+!go.mod
+!go.sum
+!cmd
+!internal

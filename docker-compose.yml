@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: facturador
       POSTGRES_PASSWORD: facturador
@@ -14,6 +15,56 @@ services:
       test: ["CMD-SHELL", "pg_isready -U facturador"]
       interval: 3s
       retries: 10
+
+  dashboard:
+    build: .
+    user: "${FACTURADOR_UID:-10001}:${FACTURADOR_GID:-10001}"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Tienen prioridad sobre el .env montado.
+      DATABASE_URL: postgres://facturador:facturador@postgres:5432/facturador?sslmode=disable
+      HTTP_ADDR: 0.0.0.0:8080
+      # Dirección real en esta máquina: si no es localhost, exige DASHBOARD_CLAVE.
+      HTTP_ADDR_PUBLICADA: ${HTTP_ADDR:-127.0.0.1:8080}
+    ports:
+      - "${HTTP_ADDR:-127.0.0.1:8080}:8080"
+    volumes:
+      - ./.env:/datos/.env:ro
+      - ./secrets:/datos/secrets:ro
+    healthcheck:
+      # Con DASHBOARD_CLAVE responde 401: basta con que el puerto acepte conexiones.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 10s
+      retries: 5
+
+  respaldos:
+    image: postgres:17-alpine
+    user: "${FACTURADOR_UID:-0}:${FACTURADOR_GID:-0}"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: facturador
+      PGPASSWORD: facturador
+      PGDATABASE: facturador
+      TZ: ECT5
+      RESPALDOS_DIAS: ${RESPALDOS_DIAS:-30}
+    volumes:
+      - ./scripts/respaldar.sh:/respaldar.sh:ro
+      - ${RESPALDOS_DIR:-./respaldos}:/respaldos
+    entrypoint: ["sh", "/respaldar.sh"]
+    init: true
+    healthcheck:
+      # Falla si el último respaldo bueno tiene más de 26 horas.
+      test: ["CMD-SHELL", "find /respaldos -name 'facturador-*.dump' -mmin -1560 | grep -q ."]
+      interval: 60s
+      start_period: 60s
+      start_interval: 2s
 
 volumes:
   datos:

@@ -137,8 +137,8 @@ func cmdServe(ctx context.Context, log *slog.Logger, args []string) error {
 	}
 	defer cerrar()
 	addr := app.Cfg.HTTPAddr
-	if host, _, err := net.SplitHostPort(addr); err == nil && !esLocal(host) && app.Cfg.DashboardClave == "" {
-		return fmt.Errorf("HTTP_ADDR=%s expone el dashboard fuera de esta máquina: define DASHBOARD_CLAVE", addr)
+	if err := revisarExposicion(app.Cfg); err != nil {
+		return err
 	}
 	h, err := web.Nuevo(app)
 	if err != nil {
@@ -157,6 +157,20 @@ func cmdServe(ctx context.Context, log *slog.Logger, args []string) error {
 	log.Info("dashboard listo", "url", app.Cfg.PublicURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	return nil
+}
+
+// revisarExposicion exige clave si el dashboard se ve fuera de esta máquina.
+// En Docker escucha en 0.0.0.0 dentro del contenedor, y lo que cuenta es la
+// dirección en la que se publica el puerto (HTTP_ADDR_PUBLICADA).
+func revisarExposicion(cfg *config.Config) error {
+	addr := cfg.HTTPAddr
+	if cfg.HTTPAddrPublicada != "" {
+		addr = cfg.HTTPAddrPublicada
+	}
+	if host, _, err := net.SplitHostPort(addr); (err != nil || !esLocal(host)) && cfg.DashboardClave == "" {
+		return fmt.Errorf("HTTP_ADDR=%s expone el dashboard fuera de esta máquina: define DASHBOARD_CLAVE", addr)
 	}
 	return nil
 }

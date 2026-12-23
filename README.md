@@ -80,14 +80,65 @@ internal/db           Postgres y migraciones (secuencial con bloqueo, inmutabili
 
 **La forma fácil:** abre `claude` en esta carpeta y escribe `/inicializar-facturador` (o «inicializa el facturador»). La skill del proyecto (`.claude/skills/inicializar-facturador`) te guía paso a paso y retoma donde quedaste. En cualquier momento puedes ver en qué paso vas con `make verificar`.
 
-**A mano:** requisitos Go 1.26 o superior y Docker.
+**A mano (Mac y Linux):** requisitos Go 1.26 o superior y Docker. En Windows, ve a [Windows](#windows).
 
 ```bash
 cp .env.example .env          # completa los valores
-make db                       # Postgres en localhost:5434
-make build                    # bin/facturador
-./bin/facturador serve        # dashboard en http://localhost:8080
+make arriba                   # compila y levanta la base, el dashboard y los respaldos
 ```
+
+El dashboard queda en http://localhost:8080 y la base en `localhost:5434`. Los contenedores vuelven solos cuando arranca Docker; para que Docker arranque con la computadora, activa *Settings → General → Start Docker Desktop when you sign in*. El MCP no va en Docker: lo arranca tu agente con `bin/facturador`.
+
+Corre `make arriba` otra vez después de cambiar el código o el `.env`. Para desarrollar sin la imagen: `docker compose stop dashboard && make dev`.
+
+### Windows
+
+No hace falta instalar `make`: el repo trae `make.cmd`, con los mismos comandos.
+
+1. Instala los requisitos en PowerShell y reinicia si Docker lo pide (usa WSL 2):
+
+   ```powershell
+   winget install GoLang.Go
+   winget install Docker.DockerDesktop
+   winget install Git.Git
+   ```
+
+2. Abre Docker Desktop y espera a que diga que está corriendo.
+3. En la carpeta del proyecto:
+
+   ```powershell
+   Copy-Item .env.example .env   # completa los valores
+   .\make arriba                 # compila y levanta la base, el dashboard y los respaldos
+   .\make verificar              # revisa qué falta para facturar
+   ```
+
+| Mac y Linux | Windows |
+|---|---|
+| `make arriba`, `make respaldo`, `make verificar`, `make test`… | `.\make arriba`, `.\make respaldo`, `.\make verificar`, `.\make test`… |
+| `./bin/facturador …` | `.\bin\facturador.exe …` |
+| `cp .env.example .env` | `Copy-Item .env.example .env` |
+
+Para conectar el agente usa la ruta con `.exe`. En los archivos JSON las barras van dobles: `"C:\\ruta\\a\\Facturador\\bin\\facturador.exe"`.
+
+### Respaldos
+
+El contenedor `respaldos` guarda una copia diaria de la base en `respaldos/` (git la ignora). Si la computadora estaba apagada, la hace al volver. Conserva 30 días y, sin límite, la primera de cada mes. Cambia la carpeta y los días con `RESPALDOS_DIR` y `RESPALDOS_DIAS` en `.env`.
+
+```bash
+make respaldo                 # una copia ahora mismo
+docker compose ps respaldos   # «unhealthy» si la última tiene más de 26 horas
+```
+
+Para restaurar (reemplaza los datos actuales; haz antes `make respaldo` y cierra tu agente, que también usa la base):
+
+```bash
+docker compose stop dashboard
+docker compose cp respaldos/ARCHIVO.dump postgres:/tmp/restaurar.dump
+docker compose exec postgres pg_restore -U facturador -d facturador --clean --if-exists --single-transaction /tmp/restaurar.dump
+docker compose start dashboard
+```
+
+Las copias incluyen datos de clientes y los XML firmados, pero **no** el `.env` ni el `.p12`: guárdalos aparte.
 
 ### Conectar tu agente
 
@@ -213,7 +264,7 @@ Una factura autorizada ya no se puede editar (lo impide la base de datos). Si ha
 
 ## Dashboard
 
-`./bin/facturador serve` y abre `http://localhost:8080`: resumen del mes (facturado, IVA, autorizadas, por resolver), lo pendiente, los últimos 6 meses, facturas con su RIDE y XML, clientes, productos y recordatorios. Es de solo lectura.
+`make arriba` y abre `http://localhost:8080`: resumen del mes (facturado, IVA, autorizadas, por resolver), lo pendiente, los últimos 6 meses, facturas con su RIDE y XML, clientes, productos y recordatorios. Es de solo lectura.
 
 Si lo expones fuera de tu máquina (`HTTP_ADDR` distinto de localhost), define `DASHBOARD_CLAVE`; sin ella el servidor no arranca.
 

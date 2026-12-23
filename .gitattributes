@@ -1,0 +1,3 @@
+# Saltos de línea fijos: con CRLF, los scripts no corren dentro de los contenedores.
+* text=auto eol=lf
+*.cmd text eol=crlf
