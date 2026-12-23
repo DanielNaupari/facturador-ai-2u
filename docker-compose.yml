@@ -16,8 +16,11 @@ services:
       interval: 3s
       retries: 10
 
+  # Dashboard y worker. El agente entra a este mismo contenedor para usar el MCP:
+  #   docker exec -i facturador facturador mcp
   dashboard:
     build: .
+    container_name: facturador
     user: "${FACTURADOR_UID:-10001}:${FACTURADOR_GID:-10001}"
     restart: unless-stopped
     depends_on:
@@ -29,16 +32,22 @@ services:
       HTTP_ADDR: 0.0.0.0:8080
       # Dirección real en esta máquina: si no es localhost, exige DASHBOARD_CLAVE.
       HTTP_ADDR_PUBLICADA: ${HTTP_ADDR:-127.0.0.1:8080}
+      DIR_SALIDA: /datos/out
+      # Para decirle a la persona dónde quedó el PDF en su computadora.
+      DIR_SALIDA_ANFITRION: ${DIR_SALIDA:-${FACTURADOR_DIR:-.}/out}
     ports:
       - "${HTTP_ADDR:-127.0.0.1:8080}:8080"
     volumes:
       - ./.env:/datos/.env:ro
       - ./secrets:/datos/secrets:ro
+      - ${DIR_SALIDA:-./out}:/datos/out
     healthcheck:
       # Con DASHBOARD_CLAVE responde 401: basta con que el puerto acepte conexiones.
       test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
       interval: 10s
       retries: 5
+      start_period: 30s
+      start_interval: 1s
 
   respaldos:
     image: postgres:17-alpine

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -43,6 +44,8 @@ type Config struct {
 	Zona                *time.Location
 	IntervaloWorker     time.Duration
 	DirSalida           string
+	// La misma carpeta vista desde la computadora de la persona; vacía fuera de Docker.
+	DirSalidaAnfitrion string
 }
 
 // Cargar lee el .env indicado (o FACTURADOR_ENV, o ./.env si existe) y luego
@@ -111,7 +114,21 @@ func Cargar(envFile string) (*Config, error) {
 		return nil, fmt.Errorf("falta DATABASE_URL (copia .env.example a .env)")
 	}
 	c.DirSalida = c.Ruta(c.DirSalida)
+	c.DirSalidaAnfitrion = os.Getenv("DIR_SALIDA_ANFITRION")
 	return c, nil
+}
+
+// RutaVisible traduce un archivo de DirSalida a la ruta con la que la persona
+// lo encuentra en su computadora. Dentro de Docker las dos no coinciden.
+func (c *Config) RutaVisible(p string) string {
+	if c.DirSalidaAnfitrion == "" {
+		return p
+	}
+	rel, err := filepath.Rel(c.DirSalida, p)
+	if err != nil {
+		return p
+	}
+	return strings.TrimRight(c.DirSalidaAnfitrion, `/\`) + "/" + filepath.ToSlash(rel)
 }
 
 // Ruta resuelve una ruta relativa respecto al directorio del .env.

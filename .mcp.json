@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "facturador": {
-      "command": "./bin/facturador",
-      "args": ["mcp", "--env", ".env"]
+      "command": "docker",
+      "args": ["exec", "-i", "facturador", "facturador", "mcp"]
     }
   }
 }

@@ -3,7 +3,8 @@
 Si emitías antes con otro sistema (por ejemplo el Facturador del SRI), puedes guardar esas facturas aquí para tener el historial, los totales por mes y por cliente completos, y poder emitir notas de crédito sobre ellas.
 
 ```bash
-./bin/facturador importar --archivo facturas.json
+docker cp facturas.json facturador:/tmp/facturas.json
+docker exec facturador facturador importar --archivo /tmp/facturas.json
 ```
 
 ## Qué hace

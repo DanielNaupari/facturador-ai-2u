@@ -80,16 +80,18 @@ internal/db           Postgres y migraciones (secuencial con bloqueo, inmutabili
 
 **La forma fácil:** abre `claude` en esta carpeta y escribe `/inicializar-facturador` (o «inicializa el facturador»). La skill del proyecto (`.claude/skills/inicializar-facturador`) te guía paso a paso y retoma donde quedaste. En cualquier momento puedes ver en qué paso vas con `make verificar`.
 
-**A mano (Mac y Linux):** requisitos Go 1.26 o superior y Docker. En Windows, ve a [Windows](#windows).
+**A mano (Mac y Linux):** solo necesitas Docker. En Windows, ve a [Windows](#windows).
 
 ```bash
 cp .env.example .env          # completa los valores
-make arriba                   # compila y levanta la base, el dashboard y los respaldos
+make arriba                   # levanta la base, el dashboard, el MCP y los respaldos
 ```
 
-El dashboard queda en http://localhost:8080 y la base en `localhost:5434`. Los contenedores vuelven solos cuando arranca Docker; para que Docker arranque con la computadora, activa *Settings → General → Start Docker Desktop when you sign in*. El MCP no va en Docker: lo arranca tu agente con `bin/facturador`.
+El dashboard queda en http://localhost:8080 y la base en `localhost:5434`. Los contenedores vuelven solos cuando arranca Docker; para que Docker arranque con la computadora, activa *Settings → General → Start Docker Desktop when you sign in*. El MCP corre en el mismo contenedor del dashboard, que se llama `facturador`.
 
-Corre `make arriba` otra vez después de cambiar el código o el `.env`. Para desarrollar sin la imagen: `docker compose stop dashboard && make dev`.
+Corre `make arriba` otra vez después de cambiar el código o el `.env`, y reconecta el MCP en tu agente (en Claude Code, `/mcp`).
+
+Los comandos del facturador se corren dentro del contenedor: `docker exec facturador facturador <comando>`. Para desarrollar sin la imagen (requiere Go 1.26 o superior): `docker compose stop dashboard && make dev`.
 
 ### Windows
 
@@ -98,7 +100,6 @@ No hace falta instalar `make`: el repo trae `make.cmd`, con los mismos comandos.
 1. Instala los requisitos en PowerShell y reinicia si Docker lo pide (usa WSL 2):
 
    ```powershell
-   winget install GoLang.Go
    winget install Docker.DockerDesktop
    winget install Git.Git
    ```
@@ -108,17 +109,16 @@ No hace falta instalar `make`: el repo trae `make.cmd`, con los mismos comandos.
 
    ```powershell
    Copy-Item .env.example .env   # completa los valores
-   .\make arriba                 # compila y levanta la base, el dashboard y los respaldos
+   .\make arriba                 # levanta la base, el dashboard, el MCP y los respaldos
    .\make verificar              # revisa qué falta para facturar
    ```
 
 | Mac y Linux | Windows |
 |---|---|
 | `make arriba`, `make respaldo`, `make verificar`, `make test`… | `.\make arriba`, `.\make respaldo`, `.\make verificar`, `.\make test`… |
-| `./bin/facturador …` | `.\bin\facturador.exe …` |
 | `cp .env.example .env` | `Copy-Item .env.example .env` |
 
-Para conectar el agente usa la ruta con `.exe`. En los archivos JSON las barras van dobles: `"C:\\ruta\\a\\Facturador\\bin\\facturador.exe"`.
+Los comandos `docker …` y la conexión con el agente son iguales en los tres sistemas. `make build`, `make dev` y `make test` son para desarrollar y necesitan Go (`winget install GoLang.Go`).
 
 ### Respaldos
 
@@ -142,13 +142,13 @@ Las copias incluyen datos de clientes y los XML firmados, pero **no** el `.env` 
 
 ### Conectar tu agente
 
-El facturador es un servidor MCP local: el agente lo arranca en tu computadora con este comando, siempre con **rutas absolutas**.
+El facturador es un servidor MCP local. El agente lo usa con este comando, igual en Mac, Linux y Windows y desde cualquier carpeta:
 
 ```
-/ruta/a/Facturador/bin/facturador mcp --env /ruta/a/Facturador/.env
+docker exec -i facturador facturador mcp
 ```
 
-Los `.p12` se buscan en `secrets/`, junto al `.env`. No importa desde qué carpeta abras el agente.
+El contenedor tiene que estar arriba (`make arriba`). Si el agente no encuentra `docker`, pon la ruta completa (`which docker`; en Windows, `where.exe docker`).
 
 **Claude Code**: el repo trae `.mcp.json`. Abre `claude` en esta carpeta y aprueba el servidor `facturador`. Aquí también tienes la skill `/inicializar-facturador`.
 
@@ -158,8 +158,8 @@ Los `.p12` se buscan en `secrets/`, junto al `.env`. No importa desde qué carpe
 {
   "mcpServers": {
     "facturador": {
-      "command": "/ruta/a/Facturador/bin/facturador",
-      "args": ["mcp", "--env", "/ruta/a/Facturador/.env"]
+      "command": "docker",
+      "args": ["exec", "-i", "facturador", "facturador", "mcp"]
     }
   }
 }
@@ -168,7 +168,7 @@ Los `.p12` se buscan en `secrets/`, junto al `.env`. No importa desde qué carpe
 **Codex (OpenAI, CLI o extensión del IDE)**:
 
 ```bash
-codex mcp add facturador -- /ruta/a/Facturador/bin/facturador mcp --env /ruta/a/Facturador/.env
+codex mcp add facturador -- docker exec -i facturador facturador mcp
 ```
 
 **Gemini CLI**: en `~/.gemini/settings.json`, o en `.gemini/settings.json` de esta carpeta, agrega el mismo bloque `mcpServers` de Claude Desktop.
@@ -176,7 +176,7 @@ codex mcp add facturador -- /ruta/a/Facturador/bin/facturador mcp --env /ruta/a/
 **opencode**:
 
 ```bash
-opencode mcp add facturador -- /ruta/a/Facturador/bin/facturador mcp --env /ruta/a/Facturador/.env
+opencode mcp add facturador -- docker exec -i facturador facturador mcp
 ```
 
 **Cursor, VS Code (Copilot), Windsurf y otros**: agrega un servidor MCP de tipo *stdio* con ese mismo comando y argumentos.
@@ -237,7 +237,7 @@ Con `FIRMA_AI2U_P12` vacía se usa el `.p12` que haya en `secrets/`. Si hay vari
 Comprueba que abre bien y cuál archivo tomó:
 
 ```bash
-./bin/facturador firma-info --ref ai2u
+docker exec facturador facturador firma-info --ref ai2u
 ```
 
 En el chat: «Configura la firma del emisor como ai2u». El nombre (`ai2u`) es lo único que se guarda en la base; el archivo y la clave solo viven en `.env` (o, más adelante, en un gestor de secretos).

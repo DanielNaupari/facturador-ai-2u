@@ -5,7 +5,7 @@ description: Pone en marcha el facturador desde cero o retoma la puesta en march
 
 # Inicializar el facturador
 
-Guías a la persona por la puesta en marcha, un paso a la vez. La fuente de verdad del estado es el comando `./bin/facturador verificar`: lo corres al empezar, después de cada paso y al terminar. No supongas en qué paso va; míralo.
+Guías a la persona por la puesta en marcha, un paso a la vez. La fuente de verdad del estado es el comando `make verificar`: lo corres al empezar, después de cada paso y al terminar. No supongas en qué paso va; míralo.
 
 ## Reglas
 
@@ -16,31 +16,30 @@ Guías a la persona por la puesta en marcha, un paso a la vez. La fuente de verd
 - **Cada borrador va con su enlace.** Cuando `crear_factura` o `editar_factura` dejen una factura en borrador, además del resumen (cliente, líneas, subtotal, IVA y total) da el enlace `dashboard` que devuelve la herramienta (`<PUBLIC_URL>/facturas/<id>`) y el del PDF (`ride_pdf`) para que la persona la vea antes de confirmar. Antes de darlo, comprueba que el dashboard esté corriendo (`curl -s -o /dev/null -w '%{http_code}' <enlace>`); si no responde, levántalo con `make arriba` (ver el paso 7 si el puerto está ocupado).
 - **Los trámites del SRI los hace la persona** en srienlinea.sri.gob.ec. Tú le dices qué hacer y esperas a que confirme.
 - Explica en español, en frases cortas, sin jerga.
-- **En Windows** cambia los comandos de esta guía: `make X` → `.\make X` (viene en el repo, no hay que instalar `make`) y `./bin/facturador` → `.\bin\facturador.exe`. Para ver quién usa un puerto: `Get-NetTCPConnection -LocalPort 8080 -State Listen`. No hacen falta los `chmod`. Dale a la persona los comandos de su sistema, no los dos.
+- **En Windows** cambia los comandos de esta guía: `make X` → `.\make X` (viene en el repo, no hay que instalar `make`). Los comandos `docker` son iguales. Para ver quién usa un puerto: `Get-NetTCPConnection -LocalPort 8080 -State Listen`. No hacen falta los `chmod`. Dale a la persona los comandos de su sistema, no los dos.
 
 ## 0. Ver dónde va
 
 ```bash
-make build && ./bin/facturador verificar
+make verificar
 ```
 
-Si `make build` falla por falta de Go, salta al paso 1. Si `verificar` dice que Postgres no responde, ve al paso 2. Retoma en el primer `✗` de la salida. Los `!` son avisos: menciónalos, pero no bloquean.
+Si falla porque Docker no está o no está corriendo, salta al paso 1. Si `verificar` dice que Postgres no responde, ve al paso 2. Retoma en el primer `✗` de la salida. Los `!` son avisos: menciónalos, pero no bloquean.
 
 ## 1. Requisitos
 
 Comprueba, sin instalar nada sin permiso:
 
 ```bash
-go version          # 1.26 o superior
 docker --version    # Docker Desktop corriendo
 ```
 
-Si falta algo, di cómo instalarlo (en macOS: `brew install go`, Docker Desktop desde docker.com; en Windows: `winget install GoLang.Go` y `winget install Docker.DockerDesktop`) y espera. `xmlsec1` (`brew install libxmlsec1`) solo hace falta para correr las pruebas.
+Si falta algo, di cómo instalarlo (Docker Desktop desde docker.com; en Windows también `winget install Docker.DockerDesktop`) y espera. Todo corre en Docker: Go 1.26 y `xmlsec1` solo hacen falta para cambiar el código y correr las pruebas.
 
 ## 2. Base de datos y `.env`
 
 ```bash
-make arriba   # crea .env si falta, compila y levanta Postgres (localhost:5434), dashboard y respaldos diarios
+make arriba   # crea .env si falta y levanta Postgres (localhost:5434), dashboard, MCP y respaldos diarios
 ```
 
 Los valores de `.env.example` sirven tal cual para local. No hace falta tocar `DATABASE_URL`.
@@ -53,7 +52,8 @@ Los valores de `.env.example` sirven tal cual para local. No hace falta tocar `D
 4. Comprueba:
 
    ```bash
-   ./bin/facturador firma-info --ref ai2u
+   make arriba   # para que lea la clave nueva
+   docker exec facturador facturador firma-info --ref ai2u
    ```
 
    Errores típicos: «no abre con la contraseña» (revisar la clave en `.env`, sin comillas ni espacios de más), «no hay ningún archivo .p12» (no está en `secrets/`), firma vencida.
@@ -62,8 +62,8 @@ Para probar sin firma real: `make firma-prueba` crea `secrets/firma-prueba.p12` 
 
 ## 4. Conectar Claude con el facturador
 
-- **Claude Code:** el repo trae `.mcp.json`. Si en esta sesión no tienes herramientas `mcp__facturador__*`, pide a la persona que salga (`/exit`), vuelva a abrir `claude` en esta carpeta y apruebe el servidor `facturador`. Después puede volver a pedir «inicializa el facturador» y retomas aquí.
-- **Claude Desktop, Codex, Gemini CLI, opencode, Cursor u otro agente MCP:** la configuración está en el README (sección «Conectar tu agente»), con rutas absolutas a `bin/facturador` y `.env`. Esta skill es de Claude Code; en otros agentes la persona sigue el README a mano.
+- **Claude Code:** el repo trae `.mcp.json`, que usa el MCP dentro del contenedor `facturador`: tiene que estar arriba (`make arriba`) antes de abrir `claude`. Cada `make arriba` corta la conexión; se recupera con `/mcp` → reconectar. Si en esta sesión no tienes herramientas `mcp__facturador__*`, pide a la persona que salga (`/exit`), vuelva a abrir `claude` en esta carpeta y apruebe el servidor `facturador`. Después puede volver a pedir «inicializa el facturador» y retomas aquí.
+- **Claude Desktop, Codex, Gemini CLI, opencode, Cursor u otro agente MCP:** la configuración está en el README (sección «Conectar tu agente»), con el mismo comando para todos. Esta skill es de Claude Code; en otros agentes la persona sigue el README a mano.
 
 ## 5. Autorización del SRI
 
@@ -137,4 +137,4 @@ Solo si empezó en pruebas, cuando la persona lo pida:
 
 ## Al terminar
 
-Corre `./bin/facturador verificar` y resume en dos o tres líneas qué quedó listo y qué falta. Si todo está en `✓`, dile qué puede pedirle al agente a partir de ahora (ver «Lo que puedes pedirle» en el README).
+Corre `make verificar` y resume en dos o tres líneas qué quedó listo y qué falta. Si todo está en `✓`, dile qué puede pedirle al agente a partir de ahora (ver «Lo que puedes pedirle» en el README).

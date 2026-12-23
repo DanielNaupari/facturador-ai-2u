@@ -1,4 +1,4 @@
-# Imagen del dashboard (facturador serve). El MCP sigue corriendo como binario local.
+# Imagen del facturador: dashboard, worker y MCP (docker exec -i facturador facturador mcp).
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -13,4 +13,4 @@ COPY --from=build /facturador /usr/local/bin/facturador
 USER facturador
 WORKDIR /datos
 ENTRYPOINT ["facturador"]
-CMD ["serve", "--env", "/datos/.env"]
+CMD ["serve"]

@@ -608,13 +608,13 @@ func (s *Servidor) descargarRIDE(ctx context.Context, _ *mcp.CallToolRequest, in
 	if err := os.WriteFile(pdfPath, pdf, 0o640); err != nil {
 		return nil, nil, err
 	}
-	out := map[string]any{"pdf": pdfPath, "url": s.url(fmt.Sprintf("/facturas/%d/ride.pdf", f.ID))}
+	out := map[string]any{"pdf": s.app.Cfg.RutaVisible(pdfPath), "url": s.url(fmt.Sprintf("/facturas/%d/ride.pdf", f.ID))}
 	if x, _, err := s.app.XMLAutorizado(ctx, em.ID, f.ID); err == nil {
 		xmlPath := filepath.Join(dir, base+".xml")
 		if err := os.WriteFile(xmlPath, []byte(x), 0o640); err != nil {
 			return nil, nil, err
 		}
-		out["xml"] = xmlPath
+		out["xml"] = s.app.Cfg.RutaVisible(xmlPath)
 	}
 	return nil, out, nil
 }
